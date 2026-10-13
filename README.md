@@ -29,16 +29,18 @@ You can exercise the full pipeline without any human input or real audio by
 using the built-in simulated observer:
 
 ```r
-library(MusPerSDT)
+library(MusPerDiscrimination)
 
 # Run an adaptive single-interval music/noise discrimination test for one
 # subject/condition using a simulated observer.
 res <- run_test(
   subject_id = "S01",
   condition  = "progA",
+  samples    = c("sampleA", "sampleB"),
   engine     = "questplus",
   observer   = simulate_observer(true_threshold = -12, slope = 0.5),
-  output_dir = tempdir()
+  output_dir = tempdir(),
+  stimulus_loader = function(id, type) NULL  # no audio needed for the sim path
 )
 
 res$summary   # one row per sample with the estimated threshold
