@@ -107,10 +107,11 @@ The **music carrier is kept original** (original music vs. noise-vocoded noise)
 rather than vocoding both sides, to **preserve ecological validity** — true music
 recordings are the whole point of the paradigm.
 
-`make_matched_noise()` pre-generates a `<sample>_noise.wav` next to each
-`<sample>_soft.wav` offline, so stimuli are reproducible and calibrated. Band
-count, frequency range, and envelope cutoff are exposed as parameters
-(defaults: `n_bands = 16`, range `64 Hz – 8 kHz`).
+`make_matched_noise()` generates the matched noise for a single signal, and
+`make_all_matched_noise()` pre-generates a `<sample>_noise.wav` next to each
+`<sample>_soft.wav` across every sample folder offline, so stimuli are
+reproducible and calibrated. Band count, frequency range, and envelope cutoff
+are exposed as parameters (defaults: `n_bands = 16`, range `64 Hz – 8 kHz`).
 
 ### No catch trials
 
