@@ -42,7 +42,7 @@ questplus_new <- function(levels = seq(-60, 20, by = 1),
 
   # Pre-compute P(correct | level, param) for every (level, grid) pair.
   pc <- outer(
-    seq_len(nrow(grid)), levels,
+    seq_len(nrow(grid)), seq_along(levels),
     FUN = function(i, j) {
       .musper_pcorrect(levels[j], grid$threshold[i], grid$slope[i],
                        lapse, guess)
