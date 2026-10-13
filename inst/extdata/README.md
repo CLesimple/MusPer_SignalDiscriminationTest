@@ -1,0 +1,40 @@
+# Stimulus and calibration data
+
+This folder holds the audio files used by the package at run time. Two
+sub-folders are expected:
+
+```
+inst/extdata/
+├── calibration/
+│   └── calibration_65dBA.wav      # played once to anchor playback level
+└── samples/
+    └── <id>/                      # one folder per music sample
+        ├── <id>_loud.wav          # original (loud) music excerpt
+        ├── <id>_soft.wav          # attenuated "soft part" (the test target)
+        └── <id>_noise.wav         # matched noise-vocoded counterpart
+```
+
+## Naming convention
+
+For a sample with identifier `<id>` (e.g. `sampleA`), the folder
+`samples/<id>/` must contain:
+
+| File              | Role                                                        |
+|-------------------|-------------------------------------------------------------|
+| `<id>_loud.wav`   | Source music excerpt at its original level.                 |
+| `<id>_soft.wav`   | The soft part presented in the test; adaptive gain applies. |
+| `<id>_noise.wav`  | Spectrum/envelope-matched noise generated from `_soft`.     |
+
+The `_noise.wav` files are produced automatically from the `_soft.wav` files by
+[`make_all_matched_noise()`], so you only need to supply `_loud.wav` and
+`_soft.wav` for each sample.
+
+## Calibration
+
+`calibration/calibration_65dBA.wav` is the reference signal used by
+[`calibrate_from_file()`]. Play it back and set the physical output to the
+labelled level (65 dB(A)) with an external SPL meter; the software then maps
+digital level to dB SPL. No A-weighting is applied in software.
+
+> **Note:** The `.gitkeep` files exist only to keep these otherwise-empty
+> folders under version control. Replace them with your real WAV files.
