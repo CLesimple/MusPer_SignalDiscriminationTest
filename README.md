@@ -24,8 +24,73 @@ trials) is available per run alongside the default recognition task; see
 remotes::install_github("CLesimple/MusPer_SignalDiscriminationTest")
 ```
 
-The package depends on [`tuneR`](https://cran.r-project.org/package=tuneR) for
-reading and writing WAV files.
+All R packages the test needs (`tuneR`, `jsonlite`, `shiny`) are listed under
+`Imports` in `DESCRIPTION`, so they are installed automatically. Python
+packages for the ASIO playback are installed separately, see below.
+
+### Installing on a new computer
+
+Checklist for a fresh test PC (Windows, RME sound card):
+
+1. Install **R** (>= 4.0, <https://cran.r-project.org/>) and **Python** (>= 3.8,
+   <https://www.python.org/downloads/>; tick *Add python.exe to PATH*). Rtools
+   is not needed. Install the **RME driver** (ASIO) and connect the card.
+2. For the **private repository** create a GitHub personal access token with
+   read-only access to the repository (*Settings > Developer settings >
+   Fine-grained tokens*, *Contents: Read-only*). Never write it into a script or
+   commit it.
+3. Install the package and its dependencies:
+
+   ```r
+   Sys.setenv(GITHUB_PAT = "<your token>")   # only for this R session
+   install.packages("remotes")
+   remotes::install_github("CLesimple/MusPer_SignalDiscriminationTest",
+                           dependencies = TRUE)
+   ```
+
+4. Install the Python packages (`numpy`, `sounddevice`; the list is in
+   `inst/python/requirements.txt`):
+
+   ```r
+   MusPerDiscrimination::install_python_deps("C:/Python310/python.exe")
+   ```
+
+   or, in a terminal: `python -m pip install -r requirements.txt`
+   (file path from `MusPerDiscrimination::python_requirements_path()`).
+5. **Check the PC**:
+
+   ```r
+   library(MusPerDiscrimination)
+   check_setup(python = "C:/Python310/python.exe", device = "Fireface")
+   ```
+
+   `check_setup()` reports `ok` / `warn` / `fail` for the R version and
+   packages, Python and its packages, the ASIO host API and RME device
+   visibility, the sample folders (`_loud.wav`, `_soft.wav`, `_noise.wav`,
+   mono, one sample rate), the calibration WAV, a stored calibration record
+   and writable folders, each with a fix instruction. Use `audio = FALSE` on a
+   PC without sound card (dry runs). A missing calibration record is only a
+   warning: calibrate once in the app on each new PC (calibrations are
+   stored per computer and are not copied with the package).
+6. Run `run_app()` and do a dry run.
+
+Steps 3-5 are automated by `inst/scripts/setup_new_pc.R` (after installation:
+`system.file("scripts", "setup_new_pc.R", package = "MusPerDiscrimination")`);
+copy it to the new PC, optionally set `MUSPER_PYTHON` / `MUSPER_DEVICE`, and
+`source()` it. It asks for the token if `GITHUB_PAT` is not set and never
+stores it.
+
+Sample WAV files are part of the package (`inst/extdata/samples`). The matched
+`<id>_noise.wav` files must exist there too: generate them once on the
+development PC with `make_all_matched_noise()` and commit/ship them, or
+`check_setup()` will report them as missing.
+
+**Reproducibility (optional):** if you want the exact same R package versions
+on every test PC, run `renv::init()` / `renv::snapshot()` on the validated PC
+and keep the resulting `renv.lock`. No lockfile is shipped: it is tied to one R
+version and extra maintenance, and the package already declares its
+dependencies. Recording `sessionInfo()` or the output of `check_setup()` with
+the study documentation is usually enough.
 
 ## Quick start (simulated observer)
 
@@ -238,7 +303,8 @@ samples), **calibration**, **test** (large *Music* / *Noise* buttons, or *Heard*
 / *Not heard* for detection) and **done**. Sound is played **server-side, mono**
 through an ASIO helper (`inst/python/asio_play.py`, one gapless loud + soft
 file per trial as float32), not through the browser. Requirements:
-`pip install sounddevice numpy`; use `list_audio_devices()` to find the RME
+`pip install sounddevice numpy` (or `install_python_deps()`; verify the whole PC
+with `check_setup()`, see "Installing on a new computer"); use `list_audio_devices()` to find the RME
 ASIO device and channel. For development without hardware, `new_playback("null")`
 logs instead of playing.
 
