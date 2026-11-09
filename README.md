@@ -146,6 +146,23 @@ are exposed as parameters (defaults: `n_bands = 16`, range `64 Hz – 8 kHz`).
 - A **Levitt (1971) staircase** (2-down/1-up; 4 dB then 2 dB steps) is available
   as a fallback engine behind the same interface.
 
+### Interleaving samples
+
+When several samples are selected, their trials are **interleaved** by default
+(`interleave = TRUE` in `run_test()`; "Interleave samples" checkbox in the app)
+so the listener does not hear the same excerpt many times in a row. Each sample
+keeps its **own adaptive track** (own engine state, level, `n_trials` and, for
+detection, own catch trials), so the thresholds are estimated exactly as when
+the samples are run separately. The order is random **in rounds** in which
+every sample occurs once, and the same sample is never presented twice in a
+row, so all samples finish together. Set `interleave = FALSE` (untick the box)
+to run the samples one after another.
+
+The history file is chronological (one row per trial); `trial` counts within a
+sample and `trial_overall` is the presentation order. The summary file still has
+one row per sample. In interleaved mode the app shows only the overall
+progress ("Trial 12 of 80").
+
 ### Samples and statistical treatment
 
 - **4 fixed music samples** are used and treated as a **fixed effect**.
@@ -235,8 +252,9 @@ is generated).
 Each run writes **two CSV files** with unique, explicit names:
 
 - `<subjectID>_<condition>_<timestamp>_history.csv` — the **full trial history
-  for all samples in a single file** (one row per trial). Columns: `subject_id,
-  condition, task, sample, trial, stimulus, level_db, response,
+  for all samples in a single file** (one row per trial, in presentation
+  order). Columns: `subject_id,
+  condition, task, sample, trial, trial_overall, stimulus, level_db, response,
   response_correct, catch, engine, calibration_id`.
 - `<subjectID>_<condition>_<timestamp>_summary.csv` — one row per sample with the
   final threshold. Columns: `subject_id, condition, task, sample, threshold_db,

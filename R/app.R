@@ -125,6 +125,8 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
         "QUEST+" = "questplus", "Levitt staircase" = "levitt")),
       shiny::checkboxGroupInput("samples", "Samples", choices = sample_ids,
                                 selected = sample_ids, inline = TRUE),
+      shiny::checkboxInput("interleave",
+                           "Interleave samples (mix trials of all samples)", TRUE),
       shiny::numericInput("n_trials", "Trials per sample", 40, min = 5, max = 200),
       shiny::conditionalPanel("input.task == 'detection'",
         shiny::sliderInput("catch_rate", "Catch trials (no soft part)", 0, 0.5, 0.2, step = 0.05)),
@@ -282,6 +284,7 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
         input$subject, input$condition, input$samples, task = input$task,
         engine = input$engine, n_trials = input$n_trials,
         catch_rate = input$catch_rate, calibration = rv$cal,
+        interleave = isTRUE(input$interleave),
         playback = make_playback(),
         stimulus_loader = .default_stimulus_loader(samples_dir))
       rv$error <- NULL
@@ -352,9 +355,12 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       s <- rv$session
       if (is.null(s)) return(NULL)
       pr <- session_progress(s)
-      head <- shiny::div(class = "progress-line", sprintf(
-        "Sample %d of %d - trial %d of %d", pr$sample_idx, pr$n_samples,
-        min(pr$trial, pr$n_trials), pr$n_trials))
+      head <- shiny::div(class = "progress-line", if (pr$interleave) {
+        sprintf("Trial %d of %d", pr$overall, pr$total)
+      } else {
+        sprintf("Sample %d of %d - trial %d of %d", pr$sample_idx,
+                pr$n_samples, min(pr$trial, pr$n_trials), pr$n_trials)
+      })
       body <- if (rv$phase == "error") {
         shiny::div(class = "card bad", paste("Playback error:", rv$error),
                    shiny::actionButton("abort_yes", "Back to setup"))

@@ -20,7 +20,8 @@ run_test(
   catch_rate = 0.2,
   playback = NULL,
   responder = NULL,
-  gap_ms = 0
+  gap_ms = 0,
+  interleave = TRUE
 )
 }
 \arguments{
@@ -67,6 +68,12 @@ to 0.2.}
 defaults to a console prompt.}
 
 \item{gap_ms}{Silence in ms between the loud and soft part. Defaults to 0.}
+
+\item{interleave}{If \code{TRUE} (default) and several \code{samples} are tested, the
+trials of the samples are interleaved (random order in rounds where each
+sample occurs once, never the same sample twice in a row), each sample
+keeping its own adaptive track and \code{n_trials}. \code{FALSE} runs the samples
+one after another.}
 }
 \value{
 A list with \code{summary} (one row per sample), \code{history} (one row per

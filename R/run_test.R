@@ -59,6 +59,11 @@
 #' @param responder `function(task, labels, trial)` returning one of `labels`;
 #'   defaults to a console prompt.
 #' @param gap_ms Silence in ms between the loud and soft part. Defaults to 0.
+#' @param interleave If `TRUE` (default) and several `samples` are tested, the
+#'   trials of the samples are interleaved (random order in rounds where each
+#'   sample occurs once, never the same sample twice in a row), each sample
+#'   keeping its own adaptive track and `n_trials`. `FALSE` runs the samples
+#'   one after another.
 #'
 #' @return A list with `summary` (one row per sample), `history` (one row per
 #'   trial) and `files` (paths to the two written CSVs).
@@ -87,7 +92,7 @@ run_test <- function(subject_id, condition, samples = NULL,
                      extdata_dir = NULL, stimulus_loader = NULL,
                      task = c("recognition", "detection"),
                      catch_rate = 0.2, playback = NULL, responder = NULL,
-                     gap_ms = 0) {
+                     gap_ms = 0, interleave = TRUE) {
   engine <- match.arg(engine)
   task <- match.arg(task)
 
@@ -130,7 +135,7 @@ run_test <- function(subject_id, condition, samples = NULL,
                    catch_rate = catch_rate, calibration = calibration,
                    playback = if (is.null(observer)) playback else NULL,
                    stimulus_loader = stimulus_loader, labels = labels,
-                   gap_ms = gap_ms)
+                   gap_ms = gap_ms, interleave = interleave)
   task_labels <- s$cfg$labels
 
   while (!is.null(trial <- session_next(s))) {

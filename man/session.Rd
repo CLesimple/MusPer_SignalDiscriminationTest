@@ -23,7 +23,8 @@ session_new(
   playback = NULL,
   stimulus_loader = NULL,
   labels = c("music", "noise"),
-  gap_ms = 0
+  gap_ms = 0,
+  interleave = TRUE
 )
 
 session_next(s)
@@ -61,6 +62,12 @@ session_write(s, output_dir, partial = FALSE)
 \item{labels}{Recognition response labels.}
 
 \item{gap_ms}{Silence between loud and soft part (default 0: immediate jump).}
+
+\item{interleave}{If \code{TRUE} (default) the trials of all samples are mixed:
+each sample keeps its own adaptive track and \code{n_trials}, but the samples
+are presented in random order, in rounds in which every sample occurs
+once, and the same sample is never presented twice in a row. If \code{FALSE}
+the samples are run one after another.}
 
 \item{s}{A session from \code{session_new()}.}
 

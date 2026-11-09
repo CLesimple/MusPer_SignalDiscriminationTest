@@ -99,6 +99,11 @@ build_trial_signal <- function(loud, soft, level_db, gap_ms = 0, sr) {
 #'   `NULL`; `type` is one of `"music"`, `"noise"`, `"loud"`.
 #' @param labels Recognition response labels.
 #' @param gap_ms Silence between loud and soft part (default 0: immediate jump).
+#' @param interleave If `TRUE` (default) the trials of all samples are mixed:
+#'   each sample keeps its own adaptive track and `n_trials`, but the samples
+#'   are presented in random order, in rounds in which every sample occurs
+#'   once, and the same sample is never presented twice in a row. If `FALSE`
+#'   the samples are run one after another.
 #' @keywords internal
 session_new <- function(subject_id, condition, samples,
                         task = c("recognition", "detection"),
@@ -106,7 +111,8 @@ session_new <- function(subject_id, condition, samples,
                         n_trials = 40, catch_rate = 0.2,
                         calibration = NULL, playback = NULL,
                         stimulus_loader = NULL,
-                        labels = c("music", "noise"), gap_ms = 0) {
+                        labels = c("music", "noise"), gap_ms = 0,
+                        interleave = TRUE) {
   task <- match.arg(task)
   engine <- match.arg(engine)
   if (length(samples) == 0) {
@@ -126,23 +132,46 @@ session_new <- function(subject_id, condition, samples,
             "false alarms.", call. = FALSE)
   }
 
+  samples <- unique(samples)
+
   s <- new.env(parent = emptyenv())
   s$cfg <- list(subject_id = subject_id, condition = condition, task = task,
                 engine = engine, n_trials = n_trials, catch_rate = catch_rate,
                 labels = .musper_task_labels(task, labels), gap_ms = gap_ms,
-                calibration_id = .calibration_id(calibration))
+                calibration_id = .calibration_id(calibration),
+                interleave = isTRUE(interleave) && length(samples) > 1)
   s$samples <- samples
   s$calibration <- calibration
   s$playback <- playback
   s$loader <- stimulus_loader
-  s$sample_idx <- 1L
+  s$tracks <- stats::setNames(
+    lapply(samples, function(id) .track_new(s, id)), samples)
+  s$schedule <- .plan_schedule(samples, n_trials, s$cfg$interleave)
+  s$pos <- 1L
   s$history <- list()
-  s$summary <- list()
   s$current <- NULL
   s$finished <- FALSE
   s$started <- Sys.time()
-  .session_start_sample(s)
   s
+}
+
+# Order in which samples are presented. Interleaved: rounds in which every
+# sample occurs once in random order, never the same sample twice in a row.
+.plan_schedule <- function(samples, n_trials, interleave) {
+  if (!interleave || length(samples) < 2) {
+    return(rep(samples, each = n_trials))
+  }
+  out <- character(0)
+  prev <- NULL
+  for (r in seq_len(n_trials)) {
+    repeat {
+      p <- sample(samples)
+      if (is.null(prev) || p[1] != prev) break
+    }
+    out <- c(out, p)
+    prev <- p[length(p)]
+  }
+  out
 }
 
 .calibration_id <- function(calibration) {
@@ -153,9 +182,11 @@ session_new <- function(subject_id, condition, samples,
   }
 }
 
-.session_start_sample <- function(s) {
+# One adaptive track per sample: stimuli, engine, trial plan and its own rows.
+.track_new <- function(s, id) {
   cfg <- s$cfg
-  id <- s$samples[s$sample_idx]
+  tr <- new.env(parent = emptyenv())
+  tr$id <- id
   stim <- list(
     loud = wave_to_numeric(s$loader(id, "loud")),
     music = wave_to_numeric(s$loader(id, "music")),
@@ -171,8 +202,8 @@ session_new <- function(subject_id, condition, samples,
     stop("Sample '", id, "': stimuli have different sample rates.",
          call. = FALSE)
   }
-  s$stim <- stim
-  s$sr <- if (length(rates) == 1) rates else NA_real_
+  tr$stim <- stim
+  tr$sr <- if (length(rates) == 1) rates else NA_real_
 
   # Headroom: never allow a level that would clip the soft part.
   peaks <- vapply(Filter(Negate(is.null), stim[c("music", "noise")]),
@@ -182,8 +213,8 @@ session_new <- function(subject_id, condition, samples,
   } else {
     Inf
   }
-  s$max_level <- max_level
-  s$native_spl <- if (!is.null(s$calibration) && !is.null(stim$music)) {
+  tr$max_level <- max_level
+  tr$native_spl <- if (!is.null(s$calibration) && !is.null(stim$music)) {
     s$calibration$offset_db + 20 * log10(.rms(stim$music$x))
   } else {
     NA_real_
@@ -191,18 +222,19 @@ session_new <- function(subject_id, condition, samples,
 
   lo <- if (cfg$task == "detection") -80 else -60
   hi <- max(lo + 10, min(20, max_level))
-  s$engine <- if (cfg$engine == "questplus") {
+  tr$engine <- if (cfg$engine == "questplus") {
     questplus_new(levels = seq(lo, hi, by = 1),
                   thresholds = seq(lo, 20, by = 1),
                   guess = if (cfg$task == "detection") 0.05 else 0.5)
   } else {
     levitt_new(max_level = hi)
   }
-  s$plan <- .plan_trial_types(cfg$task, cfg$n_trials, cfg$catch_rate,
-                              cfg$labels)
-  s$trial_idx <- 1L
-  s$sample_rows <- list()
-  invisible(s)
+  tr$plan <- .plan_trial_types(cfg$task, cfg$n_trials, cfg$catch_rate,
+                               cfg$labels)
+  tr$trial_idx <- 1L
+  tr$rows <- list()
+  tr$summary <- NULL
+  tr
 }
 
 #' @rdname session
@@ -211,11 +243,13 @@ session_new <- function(subject_id, condition, samples,
 session_next <- function(s) {
   if (!is.null(s$current)) return(s$current)
   if (s$finished) return(NULL)
-  type <- s$plan[s$trial_idx]
+  id <- s$schedule[s$pos]
+  tr <- s$tracks[[id]]
+  type <- tr$plan[tr$trial_idx]
   catch <- identical(type, "none")
   s$current <- list(
-    sample = s$samples[s$sample_idx], trial = s$trial_idx, stimulus = type,
-    level_db = if (catch) NA_real_ else engine_next_level(s$engine),
+    sample = id, trial = tr$trial_idx, trial_overall = s$pos, stimulus = type,
+    level_db = if (catch) NA_real_ else engine_next_level(tr$engine),
     catch = catch
   )
   s$current
@@ -227,9 +261,10 @@ session_play <- function(s) {
   cur <- s$current
   if (is.null(cur)) stop("No pending trial.", call. = FALSE)
   if (is.null(s$playback)) return(invisible(FALSE))
-  loud <- s$stim$loud
-  soft <- if (cur$catch) NULL else s$stim[[cur$stimulus]]
-  ref <- s$stim$music
+  stim <- s$tracks[[cur$sample]]$stim
+  loud <- stim$loud
+  soft <- if (cur$catch) NULL else stim[[cur$stimulus]]
+  ref <- stim$music
   if (is.null(loud) || is.null(ref) || (!cur$catch && is.null(soft))) {
     stop("Stimulus WAV files missing for sample '", cur$sample, "'.",
          call. = FALSE)
@@ -251,6 +286,7 @@ session_answer <- function(s, response) {
   cur <- s$current
   if (is.null(cur)) stop("No pending trial.", call. = FALSE)
   cfg <- s$cfg
+  tr <- s$tracks[[cur$sample]]
   if (!response %in% cfg$labels) {
     stop("`response` must be one of: ", paste(cfg$labels, collapse = ", "),
          call. = FALSE)
@@ -258,36 +294,40 @@ session_answer <- function(s, response) {
 
   if (cfg$task == "recognition") {
     correct <- identical(response, cur$stimulus)
-    s$engine <- engine_update(s$engine, cur$level_db, correct)
+    tr$engine <- engine_update(tr$engine, cur$level_db, correct)
   } else if (cur$catch) {
     correct <- identical(response, "no")
   } else {
     correct <- identical(response, "yes")
-    s$engine <- engine_update(s$engine, cur$level_db, correct)
+    tr$engine <- engine_update(tr$engine, cur$level_db, correct)
   }
 
   row <- data.frame(
     subject_id = cfg$subject_id, condition = cfg$condition, task = cfg$task,
-    sample = cur$sample, trial = cur$trial, stimulus = cur$stimulus,
+    sample = cur$sample, trial = cur$trial, trial_overall = cur$trial_overall,
+    stimulus = cur$stimulus,
     level_db = cur$level_db, response = response,
     response_correct = correct, catch = cur$catch, engine = cfg$engine,
     calibration_id = cfg$calibration_id, stringsAsFactors = FALSE
   )
-  s$sample_rows[[length(s$sample_rows) + 1L]] <- row
+  tr$rows[[length(tr$rows) + 1L]] <- row
+  s$history[[length(s$history) + 1L]] <- row
   s$current <- NULL
 
-  if (s$trial_idx >= cfg$n_trials) {
-    .session_finish_sample(s)
+  if (tr$trial_idx >= cfg$n_trials) {
+    .track_finish(s, tr)
   } else {
-    s$trial_idx <- s$trial_idx + 1L
+    tr$trial_idx <- tr$trial_idx + 1L
   }
+  s$pos <- s$pos + 1L
+  if (s$pos > length(s$schedule)) s$finished <- TRUE
   invisible(correct)
 }
 
-.session_finish_sample <- function(s) {
+.track_finish <- function(s, tr) {
   cfg <- s$cfg
-  rows <- do.call(rbind, s$sample_rows)
-  eng <- s$engine
+  rows <- do.call(rbind, tr$rows)
+  eng <- tr$engine
   hit_rate <- fa_rate <- NA_real_
   guess_used <- if (cfg$task == "recognition") 0.5 else NA_real_
   n_catch <- sum(rows$catch)
@@ -307,43 +347,44 @@ session_answer <- function(s, response) {
     }
   }
   est <- engine_threshold(eng)
-  s$summary[[length(s$summary) + 1L]] <- data.frame(
+  tr$summary <- data.frame(
     subject_id = cfg$subject_id, condition = cfg$condition, task = cfg$task,
-    sample = s$samples[s$sample_idx], threshold_db = est$threshold,
+    sample = tr$id, threshold_db = est$threshold,
     ci_lo = est$ci_lo, ci_hi = est$ci_hi, engine = cfg$engine,
     n_trials = cfg$n_trials, n_catch = n_catch, hit_rate = hit_rate,
     fa_rate = fa_rate, guess_used = guess_used,
-    threshold_spl_db = est$threshold + s$native_spl,
+    threshold_spl_db = est$threshold + tr$native_spl,
     calibration_id = cfg$calibration_id, stringsAsFactors = FALSE
   )
-  s$history <- c(s$history, s$sample_rows)
-  s$sample_rows <- list()
-
-  if (s$sample_idx >= length(s$samples)) {
-    s$finished <- TRUE
-  } else {
-    s$sample_idx <- s$sample_idx + 1L
-    .session_start_sample(s)
-  }
-  invisible(s)
+  invisible(tr)
 }
 
 #' @rdname session
 #' @keywords internal
 session_progress <- function(s) {
-  list(sample = s$samples[min(s$sample_idx, length(s$samples))],
-       sample_idx = s$sample_idx, n_samples = length(s$samples),
-       trial = s$trial_idx, n_trials = s$cfg$n_trials,
+  idx <- min(s$pos, length(s$schedule))
+  id <- s$schedule[idx]
+  list(sample = id, sample_idx = match(id, s$samples),
+       n_samples = length(s$samples),
+       trial = s$tracks[[id]]$trial_idx, n_trials = s$cfg$n_trials,
+       overall = min(s$pos, length(s$schedule)),
+       total = length(s$schedule), interleave = s$cfg$interleave,
        finished = s$finished)
 }
 
 #' @rdname session
 #' @keywords internal
 session_results <- function(s) {
-  hist_rows <- c(s$history, s$sample_rows)
+  sums <- Filter(Negate(is.null), lapply(s$tracks, function(tr) tr$summary))
   list(
-    history = if (length(hist_rows)) do.call(rbind, hist_rows) else NULL,
-    summary = if (length(s$summary)) do.call(rbind, s$summary) else NULL
+    history = if (length(s$history)) do.call(rbind, s$history) else NULL,
+    summary = if (length(sums)) {
+      out <- do.call(rbind, unname(sums))
+      rownames(out) <- NULL
+      out
+    } else {
+      NULL
+    }
   )
 }
 

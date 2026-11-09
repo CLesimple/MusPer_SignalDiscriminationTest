@@ -38,9 +38,10 @@ test_that("detection run writes catch trials, task and FA-corrected summary", {
 
 test_that("detection threshold is lower than recognition-style guess correction would give", {
   # With a high false-alarm rate the guess rate must be raised, not ignored.
+  set.seed(2)
   s <- MusPerDiscrimination:::session_new(
-    "S11", "c", "sampleA", task = "detection", n_trials = 30, catch_rate = 0.3)
-  obs <- simulate_detection_observer(true_threshold = -30, fa_rate = 0.4,
+    "S11", "c", "sampleA", task = "detection", n_trials = 40, catch_rate = 0.3)
+  obs <- simulate_detection_observer(true_threshold = -30, fa_rate = 0.5,
                                      seed = 5)
   while (!is.null(tr <- MusPerDiscrimination:::session_next(s))) {
     resp <- MusPerDiscrimination:::.observer_response(obs, "detection", tr,
@@ -48,8 +49,8 @@ test_that("detection threshold is lower than recognition-style guess correction 
     MusPerDiscrimination:::session_answer(s, resp)
   }
   summ <- MusPerDiscrimination:::session_results(s)$summary
-  expect_gt(summ$guess_used, 0.15)
-  expect_gt(summ$fa_rate, 0.15)
+  expect_gt(summ$guess_used, 0.2)
+  expect_gt(summ$fa_rate, 0.2)
 })
 
 test_that("catch_rate = 0 warns for detection", {
