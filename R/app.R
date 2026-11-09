@@ -136,7 +136,15 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
                                 selected = sample_ids, inline = TRUE),
       shiny::checkboxInput("interleave",
                            "Interleave samples (mix trials of all samples)", TRUE),
-      shiny::numericInput("n_trials", "Trials per sample", 40, min = 5, max = 200),
+      shiny::numericInput("n_trials", "Trials per sample (maximum if adaptive stopping)", 40, min = 5, max = 200),
+      shiny::checkboxInput("adaptive_stop",
+                           "Stop each sample early when precise enough", FALSE),
+      shiny::conditionalPanel("input.adaptive_stop",
+        shiny::conditionalPanel("input.engine == 'questplus'",
+          shiny::numericInput("stop_sd", "Target posterior SD (dB)", 2, min = 0.5, max = 10, step = 0.5)),
+        shiny::conditionalPanel("input.engine == 'levitt'",
+          shiny::numericInput("stop_reversals", "Reversals to stop", 8, min = 4, max = 20)),
+        shiny::numericInput("min_trials", "Minimum trials per sample", 20, min = 5, max = 200)),
       shiny::conditionalPanel("input.task == 'detection'",
         shiny::sliderInput("catch_rate", "Catch trials (no soft part)", 0, 0.5, 0.2, step = 0.05)),
       shiny::h3("Playback"),
@@ -276,6 +284,13 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
         shiny::showNotification("Select at least one sample.", type = "error")
         return()
       }
+      adaptive <- isTRUE(input$adaptive_stop)
+      if (adaptive && isTRUE(input$min_trials > input$n_trials)) {
+        shiny::showNotification(
+          "Minimum trials cannot exceed the maximum number of trials.",
+          type = "error")
+        return()
+      }
       chk <- cal_check()
       if (nzchar(input$device) && !chk$ok) {
         shiny::showNotification(paste("Blocked:", paste(chk$problems, collapse = " ")),
@@ -292,6 +307,10 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
         catch_rate = input$catch_rate, calibration = rv$cal,
         interleave = isTRUE(input$interleave),
         language = if (is.null(input$language)) language else input$language,
+        adaptive_stop = adaptive,
+        stop_sd = if (is.null(input$stop_sd)) 2 else input$stop_sd,
+        min_trials = if (is.null(input$min_trials)) 20 else input$min_trials,
+        stop_reversals = if (is.null(input$stop_reversals)) 8 else input$stop_reversals,
         playback = make_playback(),
         stimulus_loader = .default_stimulus_loader(samples_dir))
       rv$error <- NULL
@@ -366,7 +385,14 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       lang <- s$cfg$language
       pr <- session_progress(s)
       head <- shiny::div(class = "progress-line", if (pr$interleave) {
-        sprintf(musper_text("trial", lang), pr$overall, pr$total)
+        if (pr$adaptive) {
+          sprintf(musper_text("trial_open", lang), pr$overall)
+        } else {
+          sprintf(musper_text("trial", lang), pr$overall, pr$total)
+        }
+      } else if (pr$adaptive) {
+        sprintf(musper_text("sample_trial_open", lang), pr$sample_idx,
+                pr$n_samples, min(pr$trial, pr$n_trials))
       } else {
         sprintf(musper_text("sample_trial", lang), pr$sample_idx,
                 pr$n_samples, min(pr$trial, pr$n_trials), pr$n_trials)

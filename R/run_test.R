@@ -42,7 +42,8 @@
 #' @param calibration Optional calibration object (see
 #'   [create_calibration()] / [load_calibration()]).
 #' @param output_dir Directory for the output CSV files. Defaults to ".".
-#' @param n_trials Number of trials per sample (including catch trials).
+#' @param n_trials Number of trials per sample (including catch trials); the
+#'   maximum (cap) when `adaptive_stop = TRUE`.
 #'   Defaults to 40.
 #' @param labels Length-2 recognition response labels. Defaults to
 #'   `c("music", "noise")`. Ignored for detection (`"yes"`/`"no"`).
@@ -68,6 +69,20 @@
 #'   (default) or `"de"` (German). Only displayed text changes; response labels
 #'   in the output stay `music`/`noise` and `yes`/`no`. The language is stored
 #'   in the `language` column of the output files. See [musper_text()].
+#' @param adaptive_stop If `TRUE`, each sample stops as soon as its precision
+#'   criterion is met (after at least `min_trials` trials), with `n_trials` as
+#'   the maximum. Default `FALSE`: every sample gets exactly `n_trials`.
+#'   QUEST+: posterior SD of the threshold <= `stop_sd`. Levitt: at least
+#'   `stop_reversals` reversals. Finished samples drop out of the interleaved
+#'   rounds. In detection, catch trials count towards the trial total but do
+#'   not move the track. The stopping reason (`criterion`, `cap` or `fixed`)
+#'   and the trials used are written to the summary file.
+#' @param stop_sd Target posterior SD in dB (QUEST+). Defaults to 2.
+#' @param min_trials Minimum number of trials per sample (including catch
+#'   trials) before the criterion is checked. Defaults to 20.
+#' @param stop_reversals Reversals needed by the Levitt staircase. Defaults to
+#'   8 (the first 2 reversals, at the coarse step size, are discarded by the
+#'   threshold estimate).
 #'
 #' @return A list with `summary` (one row per sample), `history` (one row per
 #'   trial) and `files` (paths to the two written CSVs).
@@ -96,7 +111,9 @@ run_test <- function(subject_id, condition, samples = NULL,
                      extdata_dir = NULL, stimulus_loader = NULL,
                      task = c("recognition", "detection"),
                      catch_rate = 0.2, playback = NULL, responder = NULL,
-                     gap_ms = 0, interleave = TRUE, language = "en") {
+                     gap_ms = 0, interleave = TRUE, language = "en",
+                     adaptive_stop = FALSE, stop_sd = 2, min_trials = 20,
+                     stop_reversals = 8) {
   engine <- match.arg(engine)
   task <- match.arg(task)
 
@@ -140,7 +157,9 @@ run_test <- function(subject_id, condition, samples = NULL,
                    playback = if (is.null(observer)) playback else NULL,
                    stimulus_loader = stimulus_loader, labels = labels,
                    gap_ms = gap_ms, interleave = interleave,
-                   language = language)
+                   language = language, adaptive_stop = adaptive_stop,
+                   stop_sd = stop_sd, min_trials = min_trials,
+                   stop_reversals = stop_reversals)
   task_labels <- s$cfg$labels
 
   while (!is.null(trial <- session_next(s))) {

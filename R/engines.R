@@ -130,6 +130,20 @@ questplus_threshold <- function(engine, ci = 0.95) {
   list(threshold = mean_thr, ci_lo = lo, ci_hi = hi)
 }
 
+#' @rdname engines
+#' @keywords internal
+questplus_sd <- function(engine) {
+  # Posterior standard deviation (dB) of the threshold, used by the optional
+  # precision-based stopping rule.
+  post <- exp(engine$log_post - max(engine$log_post))
+  post <- post / sum(post)
+  agg <- tapply(post, engine$grid$threshold, sum)
+  t_vals <- as.numeric(names(agg))
+  w <- as.numeric(agg)
+  m <- sum(t_vals * w)
+  sqrt(sum(w * (t_vals - m)^2))
+}
+
 # ---- Levitt transformed up-down staircase -----------------------------------
 
 #' @rdname engines
@@ -228,4 +242,12 @@ engine_threshold <- function(engine) {
   if (inherits(engine, "musper_questplus")) return(questplus_threshold(engine))
   if (inherits(engine, "musper_levitt"))    return(levitt_threshold(engine))
   stop("Unknown engine type.", call. = FALSE)
+}
+
+#' @rdname engines
+#' @keywords internal
+engine_sd <- function(engine) {
+  # Posterior SD of the threshold (QUEST+); `NA` for the Levitt staircase.
+  if (inherits(engine, "musper_questplus")) return(questplus_sd(engine))
+  NA_real_
 }

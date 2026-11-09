@@ -71,14 +71,26 @@ build_trial_signal <- function(loud, soft, level_db, gap_ms = 0, sr) {
   c(loud, gap, soft * db_to_gain(level_db))
 }
 
-.plan_trial_types <- function(task, n_trials, catch_rate, labels) {
+.plan_trial_types <- function(task, n_trials, catch_rate, labels,
+                              blocked = FALSE) {
   if (identical(task, "recognition")) {
     types <- c(rep(labels[1], ceiling(n_trials / 2)),
                rep(labels[2], floor(n_trials / 2)))
     return(sample(types))
   }
-  n_catch <- round(n_trials * catch_rate)
-  types <- sample(c(rep("music", n_trials - n_catch), rep("none", n_catch)))
+  if (blocked) {
+    # Catch trials spread evenly (blocks of 10), so an early stop still
+    # leaves a usable false-alarm estimate.
+    types <- character(0)
+    for (start in seq(1, n_trials, by = 10)) {
+      n_blk <- min(10, n_trials - start + 1)
+      n_c <- round(n_blk * catch_rate)
+      types <- c(types, sample(c(rep("music", n_blk - n_c), rep("none", n_c))))
+    }
+  } else {
+    n_catch <- round(n_trials * catch_rate)
+    types <- sample(c(rep("music", n_trials - n_catch), rep("none", n_catch)))
+  }
   if (types[1] == "none") {
     swap <- which(types == "music")[1]
     types[c(1, swap)] <- types[c(swap, 1)]
@@ -106,6 +118,18 @@ build_trial_signal <- function(loud, soft, level_db, gap_ms = 0, sr) {
 #'   the samples are run one after another.
 #' @param language Display language of the test screen, `"en"` or `"de"`; only
 #'   recorded here (in the `language` output column), see [musper_text()].
+#' @param adaptive_stop If `TRUE`, each sample's track stops as soon as its
+#'   precision criterion is met (after at least `min_trials` trials);
+#'   `n_trials` then acts as the maximum. Default `FALSE`: always `n_trials`.
+#'   QUEST+ criterion: posterior SD of the threshold <= `stop_sd`. Levitt
+#'   criterion: at least `stop_reversals` reversals. Finished samples drop out
+#'   of the interleaved rounds; the session ends when all samples are done.
+#'   In detection, catch trials count towards the trial total.
+#' @param stop_sd Target posterior SD in dB (QUEST+). Default 2.
+#' @param min_trials Minimum trials per sample (including catch trials)
+#'   before the stopping criterion is checked. Default 20.
+#' @param stop_reversals Reversals required for the Levitt staircase. Default
+#'   8 (the first 2 are discarded by the threshold estimate).
 #' @keywords internal
 session_new <- function(subject_id, condition, samples,
                         task = c("recognition", "detection"),
@@ -114,7 +138,9 @@ session_new <- function(subject_id, condition, samples,
                         calibration = NULL, playback = NULL,
                         stimulus_loader = NULL,
                         labels = c("music", "noise"), gap_ms = 0,
-                        interleave = TRUE, language = "en") {
+                        interleave = TRUE, language = "en",
+                        adaptive_stop = FALSE, stop_sd = 2,
+                        min_trials = 20, stop_reversals = 8) {
   task <- match.arg(task)
   engine <- match.arg(engine)
   language <- .check_language(language)
@@ -123,6 +149,25 @@ session_new <- function(subject_id, condition, samples,
   }
   if (!is.numeric(n_trials) || n_trials < 1) {
     stop("`n_trials` must be >= 1.", call. = FALSE)
+  }
+  adaptive_stop <- isTRUE(adaptive_stop)
+  if (adaptive_stop) {
+    if (!is.numeric(stop_sd) || length(stop_sd) != 1 || is.na(stop_sd) ||
+        stop_sd <= 0) {
+      stop("`stop_sd` must be a positive number of dB.", call. = FALSE)
+    }
+    if (!is.numeric(min_trials) || length(min_trials) != 1 ||
+        is.na(min_trials) || min_trials < 1) {
+      stop("`min_trials` must be >= 1.", call. = FALSE)
+    }
+    if (min_trials > n_trials) {
+      stop("`min_trials` (", min_trials, ") cannot exceed `n_trials` (",
+           n_trials, "), the maximum number of trials.", call. = FALSE)
+    }
+    if (!is.numeric(stop_reversals) || length(stop_reversals) != 1 ||
+        is.na(stop_reversals) || stop_reversals < 1) {
+      stop("`stop_reversals` must be >= 1.", call. = FALSE)
+    }
   }
   if (!is.numeric(catch_rate) || catch_rate < 0 || catch_rate > 0.5) {
     stop("`catch_rate` must be between 0 and 0.5.", call. = FALSE)
@@ -143,14 +188,17 @@ session_new <- function(subject_id, condition, samples,
                 labels = .musper_task_labels(task, labels), gap_ms = gap_ms,
                 calibration_id = .calibration_id(calibration),
                 language = language,
-                interleave = isTRUE(interleave) && length(samples) > 1)
+                interleave = isTRUE(interleave) && length(samples) > 1,
+                adaptive_stop = adaptive_stop, stop_sd = stop_sd,
+                min_trials = min_trials, stop_reversals = stop_reversals)
   s$samples <- samples
   s$calibration <- calibration
   s$playback <- playback
   s$loader <- stimulus_loader
   s$tracks <- stats::setNames(
     lapply(samples, function(id) .track_new(s, id)), samples)
-  s$schedule <- .plan_schedule(samples, n_trials, s$cfg$interleave)
+  s$queue <- character(0)
+  s$last <- NULL
   s$pos <- 1L
   s$history <- list()
   s$current <- NULL
@@ -159,23 +207,51 @@ session_new <- function(subject_id, condition, samples,
   s
 }
 
-# Order in which samples are presented. Interleaved: rounds in which every
-# sample occurs once in random order, never the same sample twice in a row.
-.plan_schedule <- function(samples, n_trials, interleave) {
-  if (!interleave || length(samples) < 2) {
-    return(rep(samples, each = n_trials))
+# Next round of an interleaved session: every still-active sample once, in
+# random order, never starting with the sample that was presented last.
+.next_round <- function(active, last = NULL) {
+  if (length(active) < 2) return(active)
+  repeat {
+    p <- sample(active)
+    if (is.null(last) || p[1] != last) return(p)
   }
-  out <- character(0)
-  prev <- NULL
-  for (r in seq_len(n_trials)) {
-    repeat {
-      p <- sample(samples)
-      if (is.null(prev) || p[1] != prev) break
+}
+
+# Sample for the next trial; `NULL` when every track is finished. Finished
+# samples drop out of the rounds.
+.pick_sample <- function(s) {
+  done <- vapply(s$tracks, function(tr) tr$done, logical(1))
+  active <- s$samples[!done]
+  if (length(active) == 0) return(NULL)
+  if (!s$cfg$interleave) {
+    id <- active[1]
+  } else {
+    s$queue <- s$queue[s$queue %in% active]
+    if (length(s$queue) == 0) s$queue <- .next_round(active, s$last)
+    id <- s$queue[1]
+    s$queue <- s$queue[-1]
+  }
+  s$last <- id
+  id
+}
+
+# Why (if at all) a track stops after its last answer: "criterion" (precision
+# reached), "cap" (maximum trials with adaptive stopping), "fixed" (the fixed
+# n_trials of the default mode) or `NULL` (keep going).
+.track_stop_reason <- function(cfg, tr) {
+  n <- length(tr$rows)
+  if (cfg$adaptive_stop && n >= cfg$min_trials) {
+    met <- if (inherits(tr$engine, "musper_questplus")) {
+      questplus_sd(tr$engine) <= cfg$stop_sd
+    } else {
+      tr$engine$reversal_count >= cfg$stop_reversals
     }
-    out <- c(out, p)
-    prev <- p[length(p)]
+    if (isTRUE(met)) return("criterion")
   }
-  out
+  if (n >= cfg$n_trials) {
+    return(if (cfg$adaptive_stop) "cap" else "fixed")
+  }
+  NULL
 }
 
 .calibration_id <- function(calibration) {
@@ -234,10 +310,11 @@ session_new <- function(subject_id, condition, samples,
     levitt_new(max_level = hi)
   }
   tr$plan <- .plan_trial_types(cfg$task, cfg$n_trials, cfg$catch_rate,
-                               cfg$labels)
+                               cfg$labels, blocked = cfg$adaptive_stop)
   tr$trial_idx <- 1L
   tr$rows <- list()
   tr$summary <- NULL
+  tr$done <- FALSE
   tr
 }
 
@@ -247,7 +324,11 @@ session_new <- function(subject_id, condition, samples,
 session_next <- function(s) {
   if (!is.null(s$current)) return(s$current)
   if (s$finished) return(NULL)
-  id <- s$schedule[s$pos]
+  id <- .pick_sample(s)
+  if (is.null(id)) {
+    s$finished <- TRUE
+    return(NULL)
+  }
   tr <- s$tracks[[id]]
   type <- tr$plan[tr$trial_idx]
   catch <- identical(type, "none")
@@ -319,17 +400,17 @@ session_answer <- function(s, response) {
   s$history[[length(s$history) + 1L]] <- row
   s$current <- NULL
 
-  if (tr$trial_idx >= cfg$n_trials) {
-    .track_finish(s, tr)
-  } else {
-    tr$trial_idx <- tr$trial_idx + 1L
-  }
+  tr$trial_idx <- tr$trial_idx + 1L
+  reason <- .track_stop_reason(cfg, tr)
+  if (!is.null(reason)) .track_finish(s, tr, reason)
   s$pos <- s$pos + 1L
-  if (s$pos > length(s$schedule)) s$finished <- TRUE
+  if (all(vapply(s$tracks, function(x) x$done, logical(1)))) {
+    s$finished <- TRUE
+  }
   invisible(correct)
 }
 
-.track_finish <- function(s, tr) {
+.track_finish <- function(s, tr, reason) {
   cfg <- s$cfg
   rows <- do.call(rbind, tr$rows)
   eng <- tr$engine
@@ -356,26 +437,30 @@ session_answer <- function(s, response) {
     subject_id = cfg$subject_id, condition = cfg$condition, task = cfg$task,
     language = cfg$language,
     sample = tr$id, threshold_db = est$threshold,
-    ci_lo = est$ci_lo, ci_hi = est$ci_hi, engine = cfg$engine,
-    n_trials = cfg$n_trials, n_catch = n_catch, hit_rate = hit_rate,
+    ci_lo = est$ci_lo, ci_hi = est$ci_hi, threshold_sd = engine_sd(eng),
+    engine = cfg$engine,
+    n_trials = nrow(rows), n_trials_max = cfg$n_trials,
+    stop_reason = reason, n_catch = n_catch, hit_rate = hit_rate,
     fa_rate = fa_rate, guess_used = guess_used,
     threshold_spl_db = est$threshold + tr$native_spl,
     calibration_id = cfg$calibration_id, stringsAsFactors = FALSE
   )
+  tr$done <- TRUE
   invisible(tr)
 }
 
 #' @rdname session
 #' @keywords internal
 session_progress <- function(s) {
-  idx <- min(s$pos, length(s$schedule))
-  id <- s$schedule[idx]
+  id <- if (!is.null(s$current)) s$current$sample else
+    if (!is.null(s$last)) s$last else s$samples[1]
+  n_samples <- length(s$samples)
   list(sample = id, sample_idx = match(id, s$samples),
-       n_samples = length(s$samples),
+       n_samples = n_samples,
        trial = s$tracks[[id]]$trial_idx, n_trials = s$cfg$n_trials,
-       overall = min(s$pos, length(s$schedule)),
-       total = length(s$schedule), interleave = s$cfg$interleave,
-       finished = s$finished)
+       overall = min(s$pos, n_samples * s$cfg$n_trials),
+       total = n_samples * s$cfg$n_trials, interleave = s$cfg$interleave,
+       adaptive = s$cfg$adaptive_stop, finished = s$finished)
 }
 
 #' @rdname session

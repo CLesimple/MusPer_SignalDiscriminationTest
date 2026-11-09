@@ -7,6 +7,7 @@
 \alias{questplus_next_level}
 \alias{questplus_update}
 \alias{questplus_threshold}
+\alias{questplus_sd}
 \alias{levitt_new}
 \alias{levitt_next_level}
 \alias{levitt_update}
@@ -14,6 +15,7 @@
 \alias{engine_next_level}
 \alias{engine_update}
 \alias{engine_threshold}
+\alias{engine_sd}
 \title{Adaptive engines for the single-interval music/noise task}
 \usage{
 questplus_new(
@@ -31,6 +33,8 @@ questplus_next_level(engine)
 questplus_update(engine, level, correct)
 
 questplus_threshold(engine, ci = 0.95)
+
+questplus_sd(engine)
 
 levitt_new(
   start_level = 0,
@@ -52,6 +56,8 @@ engine_next_level(engine)
 engine_update(engine, level, correct)
 
 engine_threshold(engine)
+
+engine_sd(engine)
 }
 \description{
 Internal helpers implementing two interchangeable adaptive tracks behind a

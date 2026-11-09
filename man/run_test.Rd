@@ -22,7 +22,11 @@ run_test(
   responder = NULL,
   gap_ms = 0,
   interleave = TRUE,
-  language = "en"
+  language = "en",
+  adaptive_stop = FALSE,
+  stop_sd = 2,
+  min_trials = 20,
+  stop_reversals = 8
 )
 }
 \arguments{
@@ -44,7 +48,8 @@ real-subject path is used.}
 
 \item{output_dir}{Directory for the output CSV files. Defaults to ".".}
 
-\item{n_trials}{Number of trials per sample (including catch trials).
+\item{n_trials}{Number of trials per sample (including catch trials); the
+maximum (cap) when \code{adaptive_stop = TRUE}.
 Defaults to 40.}
 
 \item{labels}{Length-2 recognition response labels. Defaults to
@@ -80,6 +85,24 @@ one after another.}
 (default) or \code{"de"} (German). Only displayed text changes; response labels
 in the output stay \code{music}/\code{noise} and \code{yes}/\code{no}. The language is stored
 in the \code{language} column of the output files. See \code{\link[=musper_text]{musper_text()}}.}
+
+\item{adaptive_stop}{If \code{TRUE}, each sample stops as soon as its precision
+criterion is met (after at least \code{min_trials} trials), with \code{n_trials} as
+the maximum. Default \code{FALSE}: every sample gets exactly \code{n_trials}.
+QUEST+: posterior SD of the threshold <= \code{stop_sd}. Levitt: at least
+\code{stop_reversals} reversals. Finished samples drop out of the interleaved
+rounds. In detection, catch trials count towards the trial total but do
+not move the track. The stopping reason (\code{criterion}, \code{cap} or \code{fixed})
+and the trials used are written to the summary file.}
+
+\item{stop_sd}{Target posterior SD in dB (QUEST+). Defaults to 2.}
+
+\item{min_trials}{Minimum number of trials per sample (including catch
+trials) before the criterion is checked. Defaults to 20.}
+
+\item{stop_reversals}{Reversals needed by the Levitt staircase. Defaults to
+8 (the first 2 reversals, at the coarse step size, are discarded by the
+threshold estimate).}
 }
 \value{
 A list with \code{summary} (one row per sample), \code{history} (one row per

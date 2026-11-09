@@ -163,6 +163,32 @@ sample and `trial_overall` is the presentation order. The summary file still has
 one row per sample. In interleaved mode the app shows only the overall
 progress ("Trial 12 of 80").
 
+### Stopping rule and number of trials
+
+By default every sample gets exactly `n_trials` trials. Optionally
+(`adaptive_stop = TRUE` in `run_test()`; "Stop each sample early when precise
+enough" in the app) each sample's track **stops early** once its estimate is
+precise enough, with `n_trials` acting as the maximum:
+
+- **QUEST+**: the posterior SD of the threshold is `<= stop_sd` dB (default 2)
+  after at least `min_trials` trials (default 20).
+- **Levitt**: at least `stop_reversals` reversals (default 8; the first two are
+  discarded by the estimate) after at least `min_trials` trials.
+
+Finished samples drop out of the interleaved rounds; the session ends when all
+samples have stopped or reached the cap. In detection, catch trials count
+towards `min_trials` and the cap but do not move the track; with adaptive
+stopping they are spread in blocks of 10 so an early stop still has
+false-alarm data. The summary records `n_trials` (used), `n_trials_max`,
+`stop_reason` (`criterion`, `cap`, or `fixed` for the default) and
+`threshold_sd`. In detection the stopping SD is computed during the run, before
+the final false-alarm correction, so the reported `threshold_sd` can be larger
+than `stop_sd`.
+
+Guidance: roughly 20-30 trials per threshold are enough with fixed slope and
+lapse; use more if the slope is estimated. In detection, catch trials add
+trials without informing the track, so plan extra trials.
+
 ### Samples and statistical treatment
 
 - **4 fixed music samples** are used and treated as a **fixed effect**.
@@ -275,8 +301,11 @@ Each run writes **two CSV files** with unique, explicit names:
   response, response_correct, catch, engine, calibration_id`.
 - `<subjectID>_<condition>_<timestamp>_summary.csv` — one row per sample with the
   final threshold. Columns: `subject_id, condition, task, language, sample,
-  threshold_db, ci_lo, ci_hi, engine, n_trials, n_catch, hit_rate, fa_rate,
-  guess_used, threshold_spl_db, calibration_id`.
+  threshold_db, ci_lo, ci_hi, threshold_sd, engine, n_trials, n_trials_max,
+  stop_reason, n_catch, hit_rate, fa_rate, guess_used, threshold_spl_db,
+  calibration_id`. `n_trials` is the number of trials actually used,
+  `n_trials_max` the cap, `stop_reason` is `fixed`, `criterion` or `cap`, and
+  `threshold_sd` the QUEST+ posterior SD in dB (`NA` for Levitt).
 
 Aborted runs are saved with a `_partial` suffix. In the app, IDs may contain
 letters, digits, `.` and `-` only (no underscore).

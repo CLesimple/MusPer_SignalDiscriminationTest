@@ -13,25 +13,41 @@ run_sim <- function(task, engine, interleave, samples = samples4, n_trials = 20,
            n_trials = n_trials, interleave = interleave)
 }
 
-test_that("interleaved schedule is balanced, in rounds, with no immediate repeats", {
+test_that("interleaved rounds are balanced with no immediate repeats", {
   set.seed(3)
-  sched <- MusPerDiscrimination:::.plan_schedule(samples4, 25, TRUE)
+  s <- MusPerDiscrimination:::session_new("S", "c", samples4, n_trials = 25,
+                                          interleave = TRUE)
+  sched <- character(0)
+  while (!is.null(tr <- MusPerDiscrimination:::session_next(s))) {
+    sched <- c(sched, tr$sample)
+    MusPerDiscrimination:::session_answer(s, tr$stimulus)
+  }
   expect_length(sched, 100)
   expect_true(all(table(sched) == 25))
   rounds <- split(sched, rep(1:25, each = 4))
   expect_true(all(vapply(rounds, function(r) setequal(r, samples4), logical(1))))
   expect_false(any(sched[-1] == sched[-length(sched)]))
 
-  two <- MusPerDiscrimination:::.plan_schedule(c("a", "b"), 30, TRUE)
-  expect_false(any(two[-1] == two[-length(two)]))
-  expect_true(all(table(two) == 30))
+  two <- MusPerDiscrimination:::session_new("S", "c", c("a", "b"),
+                                            n_trials = 30, interleave = TRUE)
+  sched <- character(0)
+  while (!is.null(tr <- MusPerDiscrimination:::session_next(two))) {
+    sched <- c(sched, tr$sample)
+    MusPerDiscrimination:::session_answer(two, tr$stimulus)
+  }
+  expect_false(any(sched[-1] == sched[-length(sched)]))
+  expect_true(all(table(sched) == 30))
 })
 
-test_that("non-interleaved schedule runs samples one after another", {
-  sched <- MusPerDiscrimination:::.plan_schedule(c("a", "b"), 3, FALSE)
+test_that("non-interleaved sessions run samples one after another", {
+  s <- MusPerDiscrimination:::session_new("S", "c", c("a", "b"), n_trials = 3,
+                                          interleave = FALSE)
+  sched <- character(0)
+  while (!is.null(tr <- MusPerDiscrimination:::session_next(s))) {
+    sched <- c(sched, tr$sample)
+    MusPerDiscrimination:::session_answer(s, tr$stimulus)
+  }
   expect_equal(sched, c("a", "a", "a", "b", "b", "b"))
-  expect_equal(MusPerDiscrimination:::.plan_schedule("a", 3, TRUE),
-               rep("a", 3))
 })
 
 for (task in c("recognition", "detection")) {
@@ -105,5 +121,11 @@ test_that("a single sample or duplicated ids are not interleaved", {
   s <- MusPerDiscrimination:::session_new("S23", "c", c("a", "a"),
                                           n_trials = 4, interleave = TRUE)
   expect_false(s$cfg$interleave)
-  expect_equal(s$schedule, rep("a", 4))
+  expect_equal(s$samples, "a")
+  sched <- character(0)
+  while (!is.null(tr <- MusPerDiscrimination:::session_next(s))) {
+    sched <- c(sched, tr$sample)
+    MusPerDiscrimination:::session_answer(s, tr$stimulus)
+  }
+  expect_equal(sched, rep("a", 4))
 })

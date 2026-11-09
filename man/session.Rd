@@ -25,7 +25,11 @@ session_new(
   labels = c("music", "noise"),
   gap_ms = 0,
   interleave = TRUE,
-  language = "en"
+  language = "en",
+  adaptive_stop = FALSE,
+  stop_sd = 2,
+  min_trials = 20,
+  stop_reversals = 8
 )
 
 session_next(s)
@@ -72,6 +76,22 @@ the samples are run one after another.}
 
 \item{language}{Display language of the test screen, \code{"en"} or \code{"de"}; only
 recorded here (in the \code{language} output column), see \code{\link[=musper_text]{musper_text()}}.}
+
+\item{adaptive_stop}{If \code{TRUE}, each sample's track stops as soon as its
+precision criterion is met (after at least \code{min_trials} trials);
+\code{n_trials} then acts as the maximum. Default \code{FALSE}: always \code{n_trials}.
+QUEST+ criterion: posterior SD of the threshold <= \code{stop_sd}. Levitt
+criterion: at least \code{stop_reversals} reversals. Finished samples drop out
+of the interleaved rounds; the session ends when all samples are done.
+In detection, catch trials count towards the trial total.}
+
+\item{stop_sd}{Target posterior SD in dB (QUEST+). Default 2.}
+
+\item{min_trials}{Minimum trials per sample (including catch trials)
+before the stopping criterion is checked. Default 20.}
+
+\item{stop_reversals}{Reversals required for the Levitt staircase. Default
+8 (the first 2 are discarded by the threshold estimate).}
 
 \item{s}{A session from \code{session_new()}.}
 
