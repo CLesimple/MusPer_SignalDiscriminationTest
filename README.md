@@ -219,6 +219,23 @@ logs instead of playing.
 Programmatic use: `run_test(..., task = "detection", calibration = load_calibration(), playback = new_playback("asio", device = "ASIO Fireface", channel = 1), responder = console_responder)`.
 `playback_self_check()` verifies sample rate, channel routing and clipping.
 
+### Language (English / German)
+
+The test screen can be shown in **English** (default) or **German**, selected
+with *Language / Sprache* on the app setup screen, `run_app(language = "de")`
+(initial selection) or `run_test(..., language = "de")`. Recognition shows
+*Zuhören* / *Musik* / *Rauschen*; detection shows *Ja, ich habe es gehört* /
+*Nein, nichts zu hören*. Further participant-facing texts on the test and
+finished screens are translated too (progress line "Durchgang x von y", abort
+button/dialog "Abbrechen" / "Fortsetzen", "Test beendet", "Neuer Test", ...);
+all strings are in `R/i18n.R` (`musper_text()`), so they are easy to adjust or
+extend with another language. The operator screens (setup, calibration) stay in
+English.
+
+Only the displayed text changes. **Response labels in the history file stay
+canonical** (`music`/`noise`, `yes`/`no`), so analyses are language independent;
+the chosen language is stored in the `language` column of both output files.
+
 > ASIO/RME playback and the Shiny UI have not been verified on real hardware
 > in the development environment; do a dry run on the test PC first.
 
@@ -254,12 +271,12 @@ Each run writes **two CSV files** with unique, explicit names:
 - `<subjectID>_<condition>_<timestamp>_history.csv` — the **full trial history
   for all samples in a single file** (one row per trial, in presentation
   order). Columns: `subject_id,
-  condition, task, sample, trial, trial_overall, stimulus, level_db, response,
-  response_correct, catch, engine, calibration_id`.
+  condition, task, language, sample, trial, trial_overall, stimulus, level_db,
+  response, response_correct, catch, engine, calibration_id`.
 - `<subjectID>_<condition>_<timestamp>_summary.csv` — one row per sample with the
-  final threshold. Columns: `subject_id, condition, task, sample, threshold_db,
-  ci_lo, ci_hi, engine, n_trials, n_catch, hit_rate, fa_rate, guess_used,
-  threshold_spl_db, calibration_id`.
+  final threshold. Columns: `subject_id, condition, task, language, sample,
+  threshold_db, ci_lo, ci_hi, engine, n_trials, n_catch, hit_rate, fa_rate,
+  guess_used, threshold_spl_db, calibration_id`.
 
 Aborted runs are saved with a `_partial` suffix. In the app, IDs may contain
 letters, digits, `.` and `-` only (no underscore).

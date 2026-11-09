@@ -24,7 +24,8 @@ session_new(
   stimulus_loader = NULL,
   labels = c("music", "noise"),
   gap_ms = 0,
-  interleave = TRUE
+  interleave = TRUE,
+  language = "en"
 )
 
 session_next(s)
@@ -68,6 +69,9 @@ each sample keeps its own adaptive track and \code{n_trials}, but the samples
 are presented in random order, in rounds in which every sample occurs
 once, and the same sample is never presented twice in a row. If \code{FALSE}
 the samples are run one after another.}
+
+\item{language}{Display language of the test screen, \code{"en"} or \code{"de"}; only
+recorded here (in the \code{language} output column), see \code{\link[=musper_text]{musper_text()}}.}
 
 \item{s}{A session from \code{session_new()}.}
 

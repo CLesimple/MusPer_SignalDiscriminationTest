@@ -64,6 +64,10 @@
 #'   sample occurs once, never the same sample twice in a row), each sample
 #'   keeping its own adaptive track and `n_trials`. `FALSE` runs the samples
 #'   one after another.
+#' @param language Display language of the touch app's test screen, `"en"`
+#'   (default) or `"de"` (German). Only displayed text changes; response labels
+#'   in the output stay `music`/`noise` and `yes`/`no`. The language is stored
+#'   in the `language` column of the output files. See [musper_text()].
 #'
 #' @return A list with `summary` (one row per sample), `history` (one row per
 #'   trial) and `files` (paths to the two written CSVs).
@@ -92,7 +96,7 @@ run_test <- function(subject_id, condition, samples = NULL,
                      extdata_dir = NULL, stimulus_loader = NULL,
                      task = c("recognition", "detection"),
                      catch_rate = 0.2, playback = NULL, responder = NULL,
-                     gap_ms = 0, interleave = TRUE) {
+                     gap_ms = 0, interleave = TRUE, language = "en") {
   engine <- match.arg(engine)
   task <- match.arg(task)
 
@@ -135,7 +139,8 @@ run_test <- function(subject_id, condition, samples = NULL,
                    catch_rate = catch_rate, calibration = calibration,
                    playback = if (is.null(observer)) playback else NULL,
                    stimulus_loader = stimulus_loader, labels = labels,
-                   gap_ms = gap_ms, interleave = interleave)
+                   gap_ms = gap_ms, interleave = interleave,
+                   language = language)
   task_labels <- s$cfg$labels
 
   while (!is.null(trial <- session_next(s))) {

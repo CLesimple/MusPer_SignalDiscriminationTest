@@ -21,7 +21,8 @@ run_test(
   playback = NULL,
   responder = NULL,
   gap_ms = 0,
-  interleave = TRUE
+  interleave = TRUE,
+  language = "en"
 )
 }
 \arguments{
@@ -74,6 +75,11 @@ trials of the samples are interleaved (random order in rounds where each
 sample occurs once, never the same sample twice in a row), each sample
 keeping its own adaptive track and \code{n_trials}. \code{FALSE} runs the samples
 one after another.}
+
+\item{language}{Display language of the touch app's test screen, \code{"en"}
+(default) or \code{"de"} (German). Only displayed text changes; response labels
+in the output stay \code{music}/\code{noise} and \code{yes}/\code{no}. The language is stored
+in the \code{language} column of the output files. See \code{\link[=musper_text]{musper_text()}}.}
 }
 \value{
 A list with \code{summary} (one row per sample), \code{history} (one row per

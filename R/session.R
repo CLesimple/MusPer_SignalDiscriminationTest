@@ -104,6 +104,8 @@ build_trial_signal <- function(loud, soft, level_db, gap_ms = 0, sr) {
 #'   are presented in random order, in rounds in which every sample occurs
 #'   once, and the same sample is never presented twice in a row. If `FALSE`
 #'   the samples are run one after another.
+#' @param language Display language of the test screen, `"en"` or `"de"`; only
+#'   recorded here (in the `language` output column), see [musper_text()].
 #' @keywords internal
 session_new <- function(subject_id, condition, samples,
                         task = c("recognition", "detection"),
@@ -112,9 +114,10 @@ session_new <- function(subject_id, condition, samples,
                         calibration = NULL, playback = NULL,
                         stimulus_loader = NULL,
                         labels = c("music", "noise"), gap_ms = 0,
-                        interleave = TRUE) {
+                        interleave = TRUE, language = "en") {
   task <- match.arg(task)
   engine <- match.arg(engine)
+  language <- .check_language(language)
   if (length(samples) == 0) {
     stop("No samples to test.", call. = FALSE)
   }
@@ -139,6 +142,7 @@ session_new <- function(subject_id, condition, samples,
                 engine = engine, n_trials = n_trials, catch_rate = catch_rate,
                 labels = .musper_task_labels(task, labels), gap_ms = gap_ms,
                 calibration_id = .calibration_id(calibration),
+                language = language,
                 interleave = isTRUE(interleave) && length(samples) > 1)
   s$samples <- samples
   s$calibration <- calibration
@@ -304,6 +308,7 @@ session_answer <- function(s, response) {
 
   row <- data.frame(
     subject_id = cfg$subject_id, condition = cfg$condition, task = cfg$task,
+    language = cfg$language,
     sample = cur$sample, trial = cur$trial, trial_overall = cur$trial_overall,
     stimulus = cur$stimulus,
     level_db = cur$level_db, response = response,
@@ -349,6 +354,7 @@ session_answer <- function(s, response) {
   est <- engine_threshold(eng)
   tr$summary <- data.frame(
     subject_id = cfg$subject_id, condition = cfg$condition, task = cfg$task,
+    language = cfg$language,
     sample = tr$id, threshold_db = est$threshold,
     ci_lo = est$ci_lo, ci_hi = est$ci_hi, engine = cfg$engine,
     n_trials = cfg$n_trials, n_catch = n_catch, hit_rate = hit_rate,

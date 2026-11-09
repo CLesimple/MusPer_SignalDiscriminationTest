@@ -25,15 +25,18 @@
 #' @param samples_dir Samples directory. Defaults to the installed samples.
 #' @param python Python executable for the ASIO helper.
 #' @param host,port,launch.browser Passed to [shiny::runApp()].
+#' @param language Initially selected language of the test screen, `"en"` or
+#'   `"de"`; it can be changed on the setup screen. See [musper_text()].
 #'
 #' @return Does not return until the app is stopped.
 #' @export
 run_app <- function(output_dir = file.path(getwd(), "musper_results"),
                     cal_dir = NULL,
                     samples_dir = NULL, python = NULL,
-                    host = "127.0.0.1", port = NULL, launch.browser = TRUE) {
+                    host = "127.0.0.1", port = NULL, launch.browser = TRUE,
+                    language = "en") {
   if (is.null(cal_dir)) cal_dir <- calibration_dir()
-  app <- build_app(output_dir, cal_dir, samples_dir, python)
+  app <- build_app(output_dir, cal_dir, samples_dir, python, language)
   shiny::runApp(app, host = host, port = port, launch.browser = launch.browser)
 }
 
@@ -78,7 +81,8 @@ list_runs <- function(output_dir) {
 .app_css <- "
 body { background:#f4f6f8; font-size:22px; }
 .btn { touch-action: manipulation; user-select:none; font-size:24px; padding:16px 28px; }
-.big-btn { width:100%; height:260px; font-size:56px; font-weight:bold; border-radius:24px; }
+.big-btn { width:100%; height:260px; font-size:56px; font-weight:bold; border-radius:24px; white-space:normal; line-height:1.15; }
+.big-btn.long { font-size:40px; }
 .card { background:white; border-radius:12px; padding:18px; margin:12px 0; }
 .ok { color:#1a7f37; font-weight:bold; } .bad { color:#c62828; font-weight:bold; }
 .listen { text-align:center; font-size:64px; margin-top:120px; color:#555; }
@@ -86,7 +90,8 @@ body { background:#f4f6f8; font-size:22px; }
 "
 
 build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
-                      python = NULL) {
+                      python = NULL, language = "en") {
+  language <- .check_language(language)
   if (is.null(samples_dir)) {
     samples_dir <- system.file("extdata", "samples",
                                package = "MusPerDiscrimination")
@@ -121,6 +126,10 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       shiny::radioButtons("task", "Task", inline = TRUE, choices = c(
         "Recognition (music vs noise)" = "recognition",
         "Detection (heard the soft part? yes/no)" = "detection")),
+      shiny::radioButtons("language", "Language / Sprache (test screen)",
+                          inline = TRUE, choices = stats::setNames(
+                            names(musper_languages()), musper_languages()),
+                          selected = language),
       shiny::radioButtons("engine", "Adaptive engine", inline = TRUE, choices = c(
         "QUEST+" = "questplus", "Levitt staircase" = "levitt")),
       shiny::checkboxGroupInput("samples", "Samples", choices = sample_ids,
@@ -153,11 +162,8 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       shiny::tableOutput("cal_history")
     )),
     shiny::conditionalPanel("output.screen == 'test'", shiny::uiOutput("test_ui")),
-    shiny::conditionalPanel("output.screen == 'done'", shiny::div(class = "card",
-      shiny::h3("Test finished"),
-      shiny::tableOutput("final_summary"),
-      shiny::actionButton("new_test", "New test", class = "btn-primary")
-    ))
+    shiny::conditionalPanel("output.screen == 'done'",
+                            shiny::uiOutput("done_ui"))
   )
 
   server <- function(input, output, session) {
@@ -285,6 +291,7 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
         engine = input$engine, n_trials = input$n_trials,
         catch_rate = input$catch_rate, calibration = rv$cal,
         interleave = isTRUE(input$interleave),
+        language = if (is.null(input$language)) language else input$language,
         playback = make_playback(),
         stimulus_loader = .default_stimulus_loader(samples_dir))
       rv$error <- NULL
@@ -338,10 +345,12 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
     shiny::observeEvent(input$resp_b, answer(2))
 
     shiny::observeEvent(input$abort, {
+      lang <- rv$session$cfg$language
       shiny::showModal(shiny::modalDialog(
-        "Abort the test? Results so far are saved as partial files.",
-        footer = shiny::tagList(shiny::modalButton("Continue"),
-                                shiny::actionButton("abort_yes", "Abort"))))
+        musper_text("abort_confirm", lang),
+        footer = shiny::tagList(
+          shiny::modalButton(musper_text("continue", lang)),
+          shiny::actionButton("abort_yes", musper_text("abort", lang)))))
     })
     shiny::observeEvent(input$abort_yes, {
       shiny::removeModal()
@@ -354,30 +363,40 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
     output$test_ui <- shiny::renderUI({
       s <- rv$session
       if (is.null(s)) return(NULL)
+      lang <- s$cfg$language
       pr <- session_progress(s)
       head <- shiny::div(class = "progress-line", if (pr$interleave) {
-        sprintf("Trial %d of %d", pr$overall, pr$total)
+        sprintf(musper_text("trial", lang), pr$overall, pr$total)
       } else {
-        sprintf("Sample %d of %d - trial %d of %d", pr$sample_idx,
+        sprintf(musper_text("sample_trial", lang), pr$sample_idx,
                 pr$n_samples, min(pr$trial, pr$n_trials), pr$n_trials)
       })
       body <- if (rv$phase == "error") {
-        shiny::div(class = "card bad", paste("Playback error:", rv$error),
-                   shiny::actionButton("abort_yes", "Back to setup"))
+        shiny::div(class = "card bad",
+                   paste(musper_text("playback_error", lang), rv$error),
+                   shiny::actionButton("abort_yes",
+                                       musper_text("back_setup", lang)))
       } else if (rv$phase == "respond") {
-        txt <- if (s$cfg$task == "detection") {
-          c("YES\nheard it", "NO\nnothing")
-        } else {
-          c("MUSIC", "NOISE")
-        }
+        txt <- response_button_text(s$cfg$task, lang)
+        cls <- if (s$cfg$task == "detection") "big-btn long" else "big-btn"
         shiny::fluidRow(
-          shiny::column(6, shiny::actionButton("resp_a", txt[1], class = "big-btn btn-success")),
-          shiny::column(6, shiny::actionButton("resp_b", txt[2], class = "big-btn btn-danger")))
+          shiny::column(6, shiny::actionButton("resp_a", txt[1], class = paste(cls, "btn-success"))),
+          shiny::column(6, shiny::actionButton("resp_b", txt[2], class = paste(cls, "btn-danger"))))
       } else {
-        shiny::div(class = "listen", "Listen...")
+        shiny::div(class = "listen", musper_text("listen", lang))
       }
       shiny::tagList(head, body,
-                     shiny::actionButton("abort", "Abort", class = "btn-default"))
+                     shiny::actionButton("abort", musper_text("abort", lang),
+                                         class = "btn-default"))
+    })
+
+    output$done_ui <- shiny::renderUI({
+      lang <- if (is.null(rv$session)) language else rv$session$cfg$language
+      shiny::div(class = "card",
+        shiny::h3(musper_text("finished", lang)),
+        shiny::tableOutput("final_summary"),
+        shiny::actionButton("new_test", musper_text("new_test", lang),
+                            class = "btn-primary"))
     })
 
     output$final_summary <- shiny::renderTable(rv$summary)

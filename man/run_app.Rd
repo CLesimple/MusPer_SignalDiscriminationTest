@@ -11,7 +11,8 @@ run_app(
   python = NULL,
   host = "127.0.0.1",
   port = NULL,
-  launch.browser = TRUE
+  launch.browser = TRUE,
+  language = "en"
 )
 }
 \arguments{
@@ -26,6 +27,9 @@ run_app(
 \item{python}{Python executable for the ASIO helper.}
 
 \item{host, port, launch.browser}{Passed to \code{\link[shiny:runApp]{shiny::runApp()}}.}
+
+\item{language}{Initially selected language of the test screen, \code{"en"} or
+\code{"de"}; it can be changed on the setup screen. See \code{\link[=musper_text]{musper_text()}}.}
 }
 \value{
 Does not return until the app is stopped.
