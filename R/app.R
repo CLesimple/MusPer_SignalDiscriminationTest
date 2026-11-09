@@ -1,0 +1,432 @@
+#' Touch-friendly Shiny app for running the test
+#'
+#' Starts the test application intended for the PC with the ASIO sound card
+#' and a touch screen (open it full-screen in the browser). Audio is played
+#' **server-side** through the ASIO backend (see [new_playback()]), not through
+#' the browser.
+#'
+#' Screens:
+#' \itemize{
+#'   \item **Setup / management**: participant number, condition, task
+#'     (recognition or detection), adaptive engine (QUEST+ or Levitt), samples,
+#'     number of trials, ASIO device and channel, calibration status and
+#'     previous runs.
+#'   \item **Calibration**: play the calibration noise / 1 kHz check tone,
+#'     enter the SPL meter reading, and store the calibration once. It is
+#'     loaded automatically afterwards; the test is blocked if the device,
+#'     channel or sample rate differ from the calibrated setup.
+#'   \item **Test**: large response buttons (music/noise or yes/no).
+#' }
+#'
+#' @param output_dir Directory for the result CSVs. Defaults to
+#'   `musper_results` in the working directory.
+#' @param cal_dir Directory of the stored calibrations. Defaults to
+#'   [calibration_dir()].
+#' @param samples_dir Samples directory. Defaults to the installed samples.
+#' @param python Python executable for the ASIO helper.
+#' @param host,port,launch.browser Passed to [shiny::runApp()].
+#' @param language Initially selected language of the test screen, `"en"` or
+#'   `"de"`; it can be changed on the setup screen. See [musper_text()].
+#'
+#' @return Does not return until the app is stopped.
+#' @export
+run_app <- function(output_dir = file.path(getwd(), "musper_results"),
+                    cal_dir = NULL,
+                    samples_dir = NULL, python = NULL,
+                    host = "127.0.0.1", port = NULL, launch.browser = TRUE,
+                    language = "en") {
+  if (is.null(cal_dir)) cal_dir <- calibration_dir()
+  app <- build_app(output_dir, cal_dir, samples_dir, python, language)
+  shiny::runApp(app, host = host, port = port, launch.browser = launch.browser)
+}
+
+#' Validate a participant / condition identifier (safe for file names)
+#' @param x Character scalar.
+#' @return `TRUE` if `x` is non-empty and uses only letters, digits, `.`, `-`.
+#'   Underscores are rejected because they separate the output file name parts.
+#' @keywords internal
+valid_id <- function(x) {
+  is.character(x) && length(x) == 1 && !is.na(x) &&
+    grepl("^[A-Za-z0-9.-]+$", x)
+}
+
+#' List previous runs found in an output directory
+#' @param output_dir Directory with `*_summary.csv` files.
+#' @return Data frame: `subject_id`, `condition`, `task`, `n_samples`, `file`.
+#' @keywords internal
+list_runs <- function(output_dir) {
+  empty <- data.frame(subject_id = character(), condition = character(),
+                      task = character(), n_samples = integer(),
+                      file = character(), stringsAsFactors = FALSE)
+  if (!dir.exists(output_dir)) return(empty)
+  files <- list.files(output_dir, pattern = "_summary\\.csv$",
+                      full.names = TRUE)
+  files <- files[!grepl("_partial_summary\\.csv$", files)]
+  if (length(files) == 0) return(empty)
+  rows <- lapply(files, function(f) {
+    d <- tryCatch(utils::read.csv(f, stringsAsFactors = FALSE),
+                  error = function(e) NULL)
+    if (is.null(d) || nrow(d) == 0 || is.null(d$subject_id)) return(NULL)
+    data.frame(subject_id = as.character(d$subject_id[1]),
+               condition = as.character(d$condition[1]),
+               task = as.character(d$task[1]), n_samples = nrow(d),
+               file = basename(f), stringsAsFactors = FALSE)
+  })
+  rows <- Filter(Negate(is.null), rows)
+  if (length(rows) == 0) return(empty)
+  out <- do.call(rbind, rows)
+  out[order(out$file, decreasing = TRUE), , drop = FALSE]
+}
+
+.app_css <- "
+body { background:#f4f6f8; font-size:22px; }
+.btn { touch-action: manipulation; user-select:none; font-size:24px; padding:16px 28px; }
+.big-btn { width:100%; height:260px; font-size:56px; font-weight:bold; border-radius:24px; white-space:normal; line-height:1.15; }
+.big-btn.long { font-size:40px; }
+.card { background:white; border-radius:12px; padding:18px; margin:12px 0; }
+.ok { color:#1a7f37; font-weight:bold; } .bad { color:#c62828; font-weight:bold; }
+.listen { text-align:center; font-size:64px; margin-top:120px; color:#555; }
+.progress-line { text-align:center; color:#666; margin-bottom:16px; }
+"
+
+build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
+                      python = NULL, language = "en") {
+  language <- .check_language(language)
+  if (is.null(samples_dir)) {
+    samples_dir <- system.file("extdata", "samples",
+                               package = "MusPerDiscrimination")
+  }
+  sample_ids <- if (nzchar(samples_dir) && dir.exists(samples_dir)) {
+    list.dirs(samples_dir, full.names = FALSE, recursive = FALSE)
+  } else {
+    character(0)
+  }
+  devices <- suppressWarnings(list_audio_devices(python))
+  dev_names <- if (nrow(devices) > 0) {
+    unique(devices$name[devices$asio | !any(devices$asio)])
+  } else {
+    character(0)
+  }
+  dev_choices <- c("None (dry run, no sound)" = "", stats::setNames(dev_names, dev_names))
+
+  ui <- shiny::fluidPage(
+    shiny::tags$head(
+      shiny::tags$style(.app_css),
+      shiny::tags$meta(name = "viewport",
+                       content = "width=device-width, initial-scale=1")
+    ),
+    shiny::titlePanel("MusPer signal test"),
+    shiny::actionButton("fullscreen", "Full screen",
+                        onclick = "document.documentElement.requestFullscreen()"),
+    shiny::conditionalPanel("output.screen == 'setup'", shiny::div(class = "card",
+      shiny::h3("Participant and condition"),
+      shiny::selectInput("prev_subject", "Previous participant", choices = "(new)"),
+      shiny::textInput("subject", "Participant number"),
+      shiny::textInput("condition", "Condition"),
+      shiny::radioButtons("task", "Task", inline = TRUE, choices = c(
+        "Recognition (music vs noise)" = "recognition",
+        "Detection (heard the soft part? yes/no)" = "detection")),
+      shiny::radioButtons("language", "Language / Sprache (test screen)",
+                          inline = TRUE, choices = stats::setNames(
+                            names(musper_languages()), musper_languages()),
+                          selected = language),
+      shiny::radioButtons("engine", "Adaptive engine", inline = TRUE, choices = c(
+        "QUEST+" = "questplus", "Levitt staircase" = "levitt")),
+      shiny::checkboxGroupInput("samples", "Samples", choices = sample_ids,
+                                selected = sample_ids, inline = TRUE),
+      shiny::checkboxInput("interleave",
+                           "Interleave samples (mix trials of all samples)", TRUE),
+      shiny::numericInput("n_trials", "Trials per sample (maximum if adaptive stopping)", 40, min = 5, max = 200),
+      shiny::checkboxInput("adaptive_stop",
+                           "Stop each sample early when precise enough", FALSE),
+      shiny::conditionalPanel("input.adaptive_stop",
+        shiny::conditionalPanel("input.engine == 'questplus'",
+          shiny::numericInput("stop_sd", "Target posterior SD (dB)", 2, min = 0.5, max = 10, step = 0.5)),
+        shiny::conditionalPanel("input.engine == 'levitt'",
+          shiny::numericInput("stop_reversals", "Reversals to stop", 8, min = 4, max = 20)),
+        shiny::numericInput("min_trials", "Minimum trials per sample", 20, min = 5, max = 200)),
+      shiny::conditionalPanel("input.task == 'detection'",
+        shiny::sliderInput("catch_rate", "Catch trials (no soft part)", 0, 0.5, 0.2, step = 0.05)),
+      shiny::h3("Playback"),
+      shiny::selectInput("device", "ASIO device", choices = dev_choices),
+      shiny::numericInput("channel", "Output channel (1-based)", 1, min = 1, max = 64),
+      shiny::uiOutput("cal_status"),
+      shiny::actionButton("to_cal", "Calibration..."),
+      shiny::actionButton("start", "Start test", class = "btn-primary"),
+      shiny::h3("Previous runs"),
+      shiny::tableOutput("runs")
+    )),
+    shiny::conditionalPanel("output.screen == 'calibration'", shiny::div(class = "card",
+      shiny::h3("Calibration"),
+      shiny::p("1. Play the calibration noise. 2. Adjust the RME output gain until the SPL meter reads 65 dB(A). 3. Enter the reading and save. The calibration is stored and re-used for all later tests."),
+      shiny::actionButton("play_cal", "Play calibration noise"),
+      shiny::actionButton("play_tone", "Play 1 kHz check tone"),
+      shiny::textInput("operator", "Operator"),
+      shiny::numericInput("meter_db", "SPL meter reading, dB(A)", 65, step = 0.1),
+      shiny::textAreaInput("gain_notes", "RME gain / settings notes"),
+      shiny::actionButton("save_cal", "Save calibration", class = "btn-primary"),
+      shiny::actionButton("cal_back", "Back"),
+      shiny::h4("Calibration history"),
+      shiny::tableOutput("cal_history")
+    )),
+    shiny::conditionalPanel("output.screen == 'test'", shiny::uiOutput("test_ui")),
+    shiny::conditionalPanel("output.screen == 'done'",
+                            shiny::uiOutput("done_ui"))
+  )
+
+  server <- function(input, output, session) {
+    rv <- shiny::reactiveValues(
+      screen = "setup", cal = load_calibration(calibration_dir),
+      cal_tick = 0, runs = list_runs(output_dir), session = NULL,
+      phase = "idle", ticks = 0, trial = NULL, error = NULL, summary = NULL
+    )
+    output$screen <- shiny::renderText(rv$screen)
+    shiny::outputOptions(output, "screen", suspendWhenHidden = FALSE)
+
+    sample_rate <- function() {
+      for (id in input$samples) {
+        f <- file.path(samples_dir, id, paste0(id, "_soft.wav"))
+        if (file.exists(f)) {
+          return(tryCatch(tuneR::readWave(f, to = 1)@samp.rate,
+                          error = function(e) NA_real_))
+        }
+      }
+      NA_real_
+    }
+    cal_check <- function() {
+      check_calibration(rv$cal, device = input$device, channel = input$channel,
+                        sample_rate = sample_rate())
+    }
+    make_playback <- function() {
+      new_playback(if (nzchar(input$device)) "asio" else "null",
+                   device = input$device, channel = input$channel,
+                   python = python, sample_rate = sample_rate())
+    }
+
+    shiny::observe({
+      ids <- unique(rv$runs$subject_id)
+      shiny::updateSelectInput(session, "prev_subject",
+                               choices = c("(new)", ids))
+    })
+    shiny::observeEvent(input$prev_subject, {
+      if (input$prev_subject != "(new)") {
+        shiny::updateTextInput(session, "subject", value = input$prev_subject)
+      }
+    })
+
+    output$runs <- shiny::renderTable(rv$runs)
+    output$cal_history <- shiny::renderTable({
+      rv$cal_tick
+      list_calibrations(calibration_dir)[, c("id", "operator", "device",
+                                             "channel", "meter_db")]
+    })
+    output$cal_status <- shiny::renderUI({
+      chk <- cal_check()
+      cal <- rv$cal
+      if (chk$ok) {
+        shiny::p(class = "ok", sprintf("Calibration OK: %s (%s, %s)", cal$id,
+                                       cal$date, cal$operator))
+      } else {
+        shiny::p(class = "bad", paste(chk$problems, collapse = " "))
+      }
+    })
+
+    shiny::observeEvent(input$to_cal, rv$screen <- "calibration")
+    shiny::observeEvent(input$cal_back, rv$screen <- "setup")
+    shiny::observeEvent(input$new_test, {
+      rv$runs <- list_runs(output_dir)
+      rv$screen <- "setup"
+    })
+
+    cal_play <- function(wave) {
+      tryCatch({
+        chk <- check_wave(wave)
+        if (!chk$ok) stop(paste(chk$problems, collapse = " "))
+        make_playback()$play(wave_to_numeric(wave)$x, wave@samp.rate,
+                             wait = FALSE)
+      }, error = function(e) {
+        shiny::showNotification(conditionMessage(e), type = "error")
+      })
+    }
+    shiny::observeEvent(input$play_cal, {
+      cal_play(tuneR::readWave(calibration_wav_path(calibration_dir)))
+    })
+    shiny::observeEvent(input$play_tone, cal_play(make_check_tone()))
+
+    shiny::observeEvent(input$save_cal, {
+      if (!nzchar(trimws(input$operator)) || !is.numeric(input$meter_db) ||
+          is.na(input$meter_db)) {
+        shiny::showNotification("Enter operator and SPL meter reading.",
+                                type = "error")
+        return()
+      }
+      path <- calibration_wav_path(calibration_dir)
+      cal <- create_calibration(
+        path, meter_db = input$meter_db, operator = input$operator,
+        device = input$device, channel = input$channel,
+        sample_rate = tuneR::readWave(path, to = 1)@samp.rate,
+        gain_notes = input$gain_notes)
+      save_calibration(cal, calibration_dir)
+      rv$cal <- cal
+      rv$cal_tick <- rv$cal_tick + 1
+      shiny::showNotification(paste("Calibration saved:", cal$id))
+      rv$screen <- "setup"
+    })
+
+    shiny::observeEvent(input$start, {
+      if (!valid_id(input$subject) || !valid_id(input$condition)) {
+        shiny::showNotification(
+          "Participant and condition: letters, digits, '.' or '-' only.",
+          type = "error")
+        return()
+      }
+      if (length(input$samples) == 0) {
+        shiny::showNotification("Select at least one sample.", type = "error")
+        return()
+      }
+      adaptive <- isTRUE(input$adaptive_stop)
+      if (adaptive && isTRUE(input$min_trials > input$n_trials)) {
+        shiny::showNotification(
+          "Minimum trials cannot exceed the maximum number of trials.",
+          type = "error")
+        return()
+      }
+      chk <- cal_check()
+      if (nzchar(input$device) && !chk$ok) {
+        shiny::showNotification(paste("Blocked:", paste(chk$problems, collapse = " ")),
+                                type = "error", duration = 10)
+        return()
+      }
+      if (!nzchar(input$device)) {
+        shiny::showNotification("Dry run: no sound will be played.",
+                                type = "warning")
+      }
+      rv$session <- session_new(
+        input$subject, input$condition, input$samples, task = input$task,
+        engine = input$engine, n_trials = input$n_trials,
+        catch_rate = input$catch_rate, calibration = rv$cal,
+        interleave = isTRUE(input$interleave),
+        language = if (is.null(input$language)) language else input$language,
+        adaptive_stop = adaptive,
+        stop_sd = if (is.null(input$stop_sd)) 2 else input$stop_sd,
+        min_trials = if (is.null(input$min_trials)) 20 else input$min_trials,
+        stop_reversals = if (is.null(input$stop_reversals)) 8 else input$stop_reversals,
+        playback = make_playback(),
+        stimulus_loader = .default_stimulus_loader(samples_dir))
+      rv$error <- NULL
+      rv$screen <- "test"
+      rv$phase <- "next"
+    })
+
+    shiny::observeEvent(rv$phase, {
+      if (rv$phase != "next") return()
+      s <- rv$session
+      trial <- session_next(s)
+      if (is.null(trial)) {
+        session_write(s, output_dir)
+        rv$summary <- session_results(s)$summary
+        rv$runs <- list_runs(output_dir)
+        rv$phase <- "idle"
+        rv$screen <- "done"
+      } else {
+        rv$trial <- trial
+        rv$ticks <- 0
+        rv$phase <- "listen"
+      }
+    })
+
+    # Show "Listen..." first, then play after a short pause (UI flush).
+    shiny::observe({
+      if (rv$phase == "listen") {
+        shiny::invalidateLater(400, session)
+        n <- shiny::isolate(rv$ticks)
+        if (n < 1) {
+          rv$ticks <- n + 1
+        } else {
+          rv$ticks <- 0
+          ok <- tryCatch({ session_play(shiny::isolate(rv$session)); TRUE },
+                         error = function(e) {
+                           rv$error <- conditionMessage(e)
+                           FALSE
+                         })
+          rv$phase <- if (ok) "respond" else "error"
+        }
+      }
+    })
+
+    answer <- function(idx) {
+      if (!identical(rv$phase, "respond")) return()
+      s <- rv$session
+      session_answer(s, s$cfg$labels[idx])
+      rv$phase <- "next"
+    }
+    shiny::observeEvent(input$resp_a, answer(1))
+    shiny::observeEvent(input$resp_b, answer(2))
+
+    shiny::observeEvent(input$abort, {
+      lang <- rv$session$cfg$language
+      shiny::showModal(shiny::modalDialog(
+        musper_text("abort_confirm", lang),
+        footer = shiny::tagList(
+          shiny::modalButton(musper_text("continue", lang)),
+          shiny::actionButton("abort_yes", musper_text("abort", lang)))))
+    })
+    shiny::observeEvent(input$abort_yes, {
+      shiny::removeModal()
+      session_write(rv$session, output_dir, partial = TRUE)
+      rv$phase <- "idle"
+      rv$session <- NULL
+      rv$screen <- "setup"
+    })
+
+    output$test_ui <- shiny::renderUI({
+      s <- rv$session
+      if (is.null(s)) return(NULL)
+      lang <- s$cfg$language
+      pr <- session_progress(s)
+      head <- shiny::div(class = "progress-line", if (pr$interleave) {
+        if (pr$adaptive) {
+          sprintf(musper_text("trial_open", lang), pr$overall)
+        } else {
+          sprintf(musper_text("trial", lang), pr$overall, pr$total)
+        }
+      } else if (pr$adaptive) {
+        sprintf(musper_text("sample_trial_open", lang), pr$sample_idx,
+                pr$n_samples, min(pr$trial, pr$n_trials))
+      } else {
+        sprintf(musper_text("sample_trial", lang), pr$sample_idx,
+                pr$n_samples, min(pr$trial, pr$n_trials), pr$n_trials)
+      })
+      body <- if (rv$phase == "error") {
+        shiny::div(class = "card bad",
+                   paste(musper_text("playback_error", lang), rv$error),
+                   shiny::actionButton("abort_yes",
+                                       musper_text("back_setup", lang)))
+      } else if (rv$phase == "respond") {
+        txt <- response_button_text(s$cfg$task, lang)
+        cls <- if (s$cfg$task == "detection") "big-btn long" else "big-btn"
+        shiny::fluidRow(
+          shiny::column(6, shiny::actionButton("resp_a", txt[1], class = paste(cls, "btn-success"))),
+          shiny::column(6, shiny::actionButton("resp_b", txt[2], class = paste(cls, "btn-danger"))))
+      } else {
+        shiny::div(class = "listen", musper_text("listen", lang))
+      }
+      shiny::tagList(head, body,
+                     shiny::actionButton("abort", musper_text("abort", lang),
+                                         class = "btn-default"))
+    })
+
+    output$done_ui <- shiny::renderUI({
+      lang <- if (is.null(rv$session)) language else rv$session$cfg$language
+      shiny::div(class = "card",
+        shiny::h3(musper_text("finished", lang)),
+        shiny::tableOutput("final_summary"),
+        shiny::actionButton("new_test", musper_text("new_test", lang),
+                            class = "btn-primary"))
+    })
+
+    output$final_summary <- shiny::renderTable(rv$summary)
+  }
+
+  shiny::shinyApp(ui, server)
+}

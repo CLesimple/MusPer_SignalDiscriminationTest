@@ -34,7 +34,10 @@ The `_noise.wav` files are produced automatically from the `_soft.wav` files by
 `calibration/calibration_65dBA.wav` is the reference signal used by
 [`calibrate_from_file()`]. Play it back and set the physical output to the
 labelled level (65 dB(A)) with an external SPL meter; the software then maps
-digital level to dB SPL. No A-weighting is applied in software.
+digital level to dB SPL. No A-weighting is applied in software. If the file is
+missing or invalid, `calibration_wav_path()` generates one with
+`make_calibration_signal()`. The resulting calibration record is stored as
+JSON in `calibration_dir()` and reloaded automatically (see the main README).
 
 > **Note:** The `.gitkeep` files exist only to keep these otherwise-empty
 > folders under version control. Replace them with your real WAV files.

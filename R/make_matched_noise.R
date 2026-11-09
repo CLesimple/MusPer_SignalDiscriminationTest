@@ -34,9 +34,9 @@
 #' @param rms_match If `TRUE` (default) the output RMS is matched to the input.
 #' @param seed Optional integer seed for the noise carrier (reproducibility).
 #'
-#' @return If `output` is `NULL`, a [tuneR::Wave] object (when the input had a
-#'   known sample rate) or a numeric vector; otherwise the output path
-#'   (invisibly).
+#' @return If `output` is `NULL`, a [tuneR::Wave] object when `input` was a
+#'   file path or Wave, or a numeric vector when `input` was numeric;
+#'   otherwise the output path (invisibly).
 #'
 #' @examples
 #' sr <- 16000
@@ -148,8 +148,9 @@ make_matched_noise <- function(input, output = NULL, n_bands = 16,
   if (peak >= 1) out <- out / peak * 0.999  # guard against clipping
 
   # --- Return / write --------------------------------------------------------
+  numeric_input <- is.numeric(input) && !inherits(input, "Wave")
   if (is.null(output)) {
-    if (!is.null(samp_rate)) {
+    if (!numeric_input) {
       wobj <- tuneR::Wave(
         left = round(out * (2^(bit - 1) - 1)),
         samp.rate = samp_rate, bit = bit
