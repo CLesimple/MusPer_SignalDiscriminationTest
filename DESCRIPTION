@@ -1,25 +1,30 @@
 Package: MusPerDiscrimination
-Title: Adaptive Single-Interval Music-vs-Noise Discrimination Testing
-Version: 0.1.0
+Title: Adaptive Single-Interval Music Recognition and Detection Testing
+Version: 0.2.0
 Authors@R:
     person("Christophe", "Lesimple", email = "Christophe.Lesimple@sonova.com",
            role = c("aut", "cre"))
-Description: Adaptive single-interval music-vs-noise discrimination testing for
-    music signals. Estimates the level at which a listener can reliably tell real
-    music from spectrally- and temporally-matched (noise-vocoded) noise, for the
-    soft part of a music sample that immediately follows a loud part, in
+Description: Adaptive single-interval testing for music signals. Estimates
+    either the level at which a listener can reliably tell real music from
+    spectrally- and temporally-matched (noise-vocoded) noise (recognition), or
+    the detection threshold of the soft part (yes/no with catch trials), for
+    the soft part of a music sample that immediately follows a loud part, in
     within-subject studies with hearing-impaired listeners. Provides a 16-band
-    noise vocoder for matched-noise generation, a QUEST+ Bayesian adaptive engine
-    with a Levitt staircase fallback, system calibration helpers, and a simulated
-    observer for dry runs.
+    noise vocoder for matched-noise generation, a QUEST+ Bayesian adaptive
+    engine with a Levitt staircase fallback, persistent system calibration
+    with a calibration signal generator, ASIO playback, a touch-friendly Shiny
+    test application, and simulated observers for dry runs.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.3.1
 Imports:
     tuneR,
     stats,
-    utils
+    utils,
+    tools,
+    jsonlite,
+    shiny
 Suggests:
     testthat (>= 3.0.0)
 Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.1

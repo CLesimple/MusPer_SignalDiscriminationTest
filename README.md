@@ -13,6 +13,10 @@ low-frequency audibility (which can occur even unaided) is **not sufficient** to
 pass — so the test measures *useful* audibility rather than mere energy
 detection.
 
+A **detection-threshold** option (soft part present vs. absent, with catch
+trials) is available per run alongside the default recognition task; see
+[Catch trials](#catch-trials-recognition-vs-detection).
+
 ## Installation
 
 ```r
@@ -113,13 +117,23 @@ recordings are the whole point of the paradigm.
 reproducible and calibrated. Band count, frequency range, and envelope cutoff
 are exposed as parameters (defaults: `n_bands = 16`, range `64 Hz – 8 kHz`).
 
-### No catch trials
+### Catch trials: recognition vs. detection
 
-In a forced **music/noise** choice, a silent/no-signal trial has **no valid
-answer** — the listener cannot honestly pick "music" or "noise" — so catch
-trials are **not included**. (If a reliability check is wanted later, a small
-number of **easy anchor trials** at high gain, which stay within the music/noise
-answer set, can be added instead.)
+- **Recognition task (default, `task = "recognition"`)**: in a forced
+  **music/noise** choice, a silent trial has **no valid answer**, so **no catch
+  trials** are used. (Easy anchor trials at high gain could be added later.)
+- **Detection task (`task = "detection"`)**: single-interval **yes/no**. The
+  loud part is played, then the soft part is either **present** (music, at the
+  adaptive level) or **absent** (silence). The listener answers *"I heard it"* /
+  *"I did not hear it"*. About **20 % of trials are silent catch trials**
+  (`catch_rate`, never the first trial), which do not update the adaptive
+  engine. At the end the false-alarm rate is estimated (log-linear corrected)
+  and QUEST+ is **refitted with it as the guess rate**, so the reported
+  **detection threshold is corrected for guessing**. Levitt detection runs are
+  uncorrected, but `fa_rate` is reported.
+  Note the caveat above: bare detection can be satisfied by low-frequency
+  audibility, so the detection threshold is typically lower than the
+  recognition threshold.
 
 ### Adaptive engine
 
@@ -141,17 +155,55 @@ answer set, can be added instead.)
 
 ### Calibration
 
-Calibration is a **one-time system calibration**:
+Calibration is a **one-time system calibration**, stored on disk and reused:
 
-1. Play the calibration file `inst/extdata/calibration/calibration_65dBA.wav`.
-2. Watch an **external SPL meter** and adjust playback gain until it reads
-   **65 dB(A)**.
-3. Keep the playback settings fixed and run the test with those same settings.
+1. In the app (Calibration screen) or via `run_app()`, play the calibration
+   signal (`calibration_65dBA.wav`: long-term-spectrum-matched noise, shipped or
+   generated once with `make_calibration_signal()`), plus an optional 1 kHz
+   check tone (`make_check_tone()`).
+2. Watch an **external SPL meter** and adjust the RME output gain until it reads
+   **65 dB(A)**; enter the reading, operator and gain notes.
+3. A **calibration record** (JSON: date, operator, ASIO device / channel /
+   sample rate, gain notes, SPL reading, digital-RMS-to-dB(A) offset, WAV md5)
+   is saved to `calibration_dir()` (`cal_YYYYmmdd_HHMMSS.json`).
 
-In software, `calibrate_from_file()` anchors the calibration file's **digital
-RMS level** to **65 dB(A) SPL** using the standard `20*log10(RMS)` relationship.
-No A-weighting is applied in software; the dB(A) reference is supplied by the
-external meter.
+At every test start the **newest record is loaded automatically**
+(`load_calibration()`); `check_calibration()` blocks the run if none exists or
+if the device, channel, sample rate or calibration WAV changed. Recalibrating
+adds a new record; older ones are kept as history (`list_calibrations()`).
+There is **no expiry**. The calibration ID is written to every output row.
+
+`calibrate_from_file()` anchors the file's digital RMS to 65 dB(A) SPL
+(`20*log10(RMS)`); no A-weighting is applied in software.
+
+**Level semantics:** the adaptive level is the gain in dB of the soft part
+*relative to its file level* (the loud part is always at its file level). With
+a calibration, `threshold_spl_db = threshold_db + offset_db +
+20*log10(rms(soft))`. Each sample's maximum level is capped so playback never
+clips.
+
+### Running the test (touch UI + ASIO)
+
+```r
+library(MusPerDiscrimination)
+run_app(output_dir = "results", python = "C:/Python310/python.exe")
+```
+
+`run_app()` opens a full-screen, touch-friendly Shiny app: **setup** (participant
+number, condition, task = detection/recognition, engine = QUEST+/Levitt,
+samples), **calibration**, **test** (large *Music* / *Noise* buttons, or *Heard*
+/ *Not heard* for detection) and **done**. Sound is played **server-side, mono**
+through an ASIO helper (`inst/python/asio_play.py`, one gapless loud + soft
+file per trial as float32), not through the browser. Requirements:
+`pip install sounddevice numpy`; use `list_audio_devices()` to find the RME
+ASIO device and channel. For development without hardware, `new_playback("null")`
+logs instead of playing.
+
+Programmatic use: `run_test(..., task = "detection", calibration = load_calibration(), playback = new_playback("asio", device = "ASIO Fireface", channel = 1), responder = console_responder)`.
+`playback_self_check()` verifies sample rate, channel routing and clipping.
+
+> ASIO/RME playback and the Shiny UI have not been verified on real hardware
+> in the development environment; do a dry run on the test PC first.
 
 ### Folder structure convention
 
@@ -183,9 +235,16 @@ is generated).
 Each run writes **two CSV files** with unique, explicit names:
 
 - `<subjectID>_<condition>_<timestamp>_history.csv` — the **full trial history
-  for all samples in a single file** (one row per trial).
+  for all samples in a single file** (one row per trial). Columns: `subject_id,
+  condition, task, sample, trial, stimulus, level_db, response,
+  response_correct, catch, engine, calibration_id`.
 - `<subjectID>_<condition>_<timestamp>_summary.csv` — one row per sample with the
-  final threshold.
+  final threshold. Columns: `subject_id, condition, task, sample, threshold_db,
+  ci_lo, ci_hi, engine, n_trials, n_catch, hit_rate, fa_rate, guess_used,
+  threshold_spl_db, calibration_id`.
+
+Aborted runs are saved with a `_partial` suffix. In the app, IDs may contain
+letters, digits, `.` and `-` only (no underscore).
 
 The timestamp uses `YYYYMMDD_HHMMSS` so filenames are unique and sortable.
 

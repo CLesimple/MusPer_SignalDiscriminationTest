@@ -52,9 +52,27 @@ questplus_new <- function(levels = seq(-60, 20, by = 1),
   structure(
     list(levels = levels, grid = grid, log_post = log(prior),
          pc = pc, lapse = lapse, guess = guess,
+         slopes = slopes, thresholds = thresholds,
+         history_levels = numeric(0), history_correct = logical(0),
          last_level = NULL, trials = 0L),
     class = c("musper_questplus", "musper_engine")
   )
+}
+
+#' @rdname engines
+#' @keywords internal
+questplus_refit <- function(engine, guess) {
+  # Rebuild the posterior from the stored trial history under a different
+  # guess (false-alarm) rate; used to correct detection thresholds with the
+  # false-alarm rate observed on catch trials.
+  new <- questplus_new(levels = engine$levels, thresholds = engine$thresholds,
+                       slopes = engine$slopes, lapse = engine$lapse,
+                       guess = guess)
+  for (i in seq_along(engine$history_levels)) {
+    new <- questplus_update(new, engine$history_levels[i],
+                            engine$history_correct[i])
+  }
+  new
 }
 
 #' @rdname engines
@@ -88,6 +106,8 @@ questplus_update <- function(engine, level, correct) {
   engine$log_post <- engine$log_post + log(pmax(lik, .Machine$double.eps))
   engine$last_level <- level
   engine$trials <- engine$trials + 1L
+  engine$history_levels <- c(engine$history_levels, level)
+  engine$history_correct <- c(engine$history_correct, isTRUE(correct))
   engine
 }
 
@@ -117,9 +137,10 @@ questplus_threshold <- function(engine, ci = 0.95) {
 levitt_new <- function(start_level = 0,
                        step_sizes = c(4, 2),
                        reversals_per_step = c(2, 4),
-                       down = 2, up = 1) {
+                       down = 2, up = 1, max_level = Inf) {
   structure(
-    list(level = start_level, step_sizes = step_sizes,
+    list(level = min(start_level, max_level), max_level = max_level,
+         step_sizes = step_sizes,
          reversals_per_step = reversals_per_step,
          down = down, up = up,
          consecutive_correct = 0L,
@@ -163,7 +184,7 @@ levitt_update <- function(engine, level, correct) {
       engine$step_index <- sum(engine$reversal_count >= cum) + 1L
     }
     engine$last_direction <- direction
-    engine$level <- engine$level + direction * step
+    engine$level <- min(engine$level + direction * step, engine$max_level)
   }
   engine
 }
