@@ -25,9 +25,12 @@ For a sample with identifier `<id>` (e.g. `sampleA`), the folder
 | `<id>_soft.wav`   | The soft part presented in the test; adaptive gain applies. |
 | `<id>_noise.wav`  | Spectrum/envelope-matched noise generated from `_soft`.     |
 
-The `_noise.wav` files are produced automatically from the `_soft.wav` files by
-[`make_all_matched_noise()`], so you only need to supply `_loud.wav` and
-`_soft.wav` for each sample.
+The `_noise.wav` files are **shipped** with the package (copied unchanged from
+the files generated for the study), so every PC uses identical stimuli.
+Supply `_loud.wav` and `_soft.wav` for each new sample and generate its noise
+once with [`make_all_matched_noise()`]. Do not regenerate the existing ones
+casually: each seed gives a different noise realisation, i.e. different
+stimuli, so thresholds would no longer be comparable with earlier data.
 
 ## Calibration
 
