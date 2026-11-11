@@ -17,6 +17,8 @@ Description: Adaptive single-interval testing for music signals. Estimates
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
+Depends:
+    R (>= 4.0.0)
 Imports:
     tuneR,
     stats,
