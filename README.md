@@ -166,9 +166,12 @@ shares the music's **long-term spectrum and temporal envelope**, leaving
 **fine structure / harmonicity** as the discriminating cue:
 
 1. **Band-pass filter bank** splits the music into **16 bands** spaced on an
-   **ERB/log scale** over **64 Hz – 8 kHz**. The low edge is extended down to
+   **ERB/log scale** over    **64 Hz – 10 kHz**. The low edge is extended down to
    **64 Hz** because music carries substantial low-frequency energy, giving a
-   more faithful spectral match.
+      more faithful spectral match. The upper edge is **10 kHz** to match the
+      10 kHz low-pass of the soft stimuli, so the noise does not roll off earlier
+      than the soft file (the earlier 8 kHz edge left a clear spectral mismatch
+      above 8 kHz). `n_bands` stays at 16 (about 2 ERB per band instead of 1.9).
 2. **Per-band envelope extraction** (rectify + low-pass, or Hilbert magnitude)
    captures the temporal envelope while discarding the carrier.
 3. **Noise carrier substitution** — band-limited noise in each band is multiplied
@@ -183,7 +186,7 @@ recordings are the whole point of the paradigm.
 `make_all_matched_noise()` pre-generates a `<sample>_noise.wav` next to each
 `<sample>_soft.wav` across every sample folder offline, so stimuli are
 reproducible and calibrated. Band count, frequency range, and envelope cutoff
-are exposed as parameters (defaults: `n_bands = 16`, range `64 Hz – 8 kHz`).
+are exposed as parameters (defaults: `n_bands = 16`, range `64 Hz – 10 kHz`).
 
 ### Catch trials: recognition vs. detection
 
@@ -404,13 +407,17 @@ Output per sample (`<id>_spectra.png`), four panels: (1) Welch long-term
 average spectrum (dB re full scale per Hz, 1/12-octave smoothed, log axis,
 ~20 Hz-20 kHz); (2) 1/3-octave band levels; (3) noise minus soft band
 difference; (4) temporal envelope (10 ms RMS frames). The shaded area is the
-64 Hz-8 kHz range covered by the vocoder bands. Also written:
+64 Hz-10 kHz range covered by the vocoder bands. Also written:
 `all_samples_spectra.png` (overview) and `stimulus_match_summary.csv`
 (RMS and peak dBFS per file, `loud_minus_soft_db`, `noise_minus_soft_db`,
-mean/max absolute 1/3-octave deviation overall and within 64 Hz-8 kHz,
+mean/max absolute 1/3-octave deviation overall and within 64 Hz-10 kHz,
 `shape_mean_abs_dev_db` = deviation after removing the overall level
 offset, and `env_cor` = correlation of the dB envelopes). Differences outside
-64 Hz-8 kHz are expected because the vocoder only covers that range.
+64 Hz-10 kHz are expected because the vocoder only covers that range.
+
+The committed figures in `docs/stimulus_spectra/` were produced with the
+earlier 64 Hz-8 kHz vocoder and are outdated until the noise files are
+regenerated and the figures re-created.
 
 ## License
 

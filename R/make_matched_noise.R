@@ -8,7 +8,7 @@
 #' Algorithm (channel / noise vocoder):
 #' \enumerate{
 #'   \item Split the signal into `n_bands` band-pass bands spaced on an ERB
-#'     scale across `freq_range` (default 64-8000 Hz).
+#'     scale across `freq_range` (default 64-10000 Hz).
 #'   \item In each band, extract the temporal envelope via the Hilbert magnitude
 #'     and low-pass smooth it at `env_cutoff` Hz.
 #'   \item Band-pass white noise with the same band filter and multiply it by
@@ -27,7 +27,7 @@
 #'   matched-noise object is returned.
 #' @param n_bands Number of vocoder bands. Defaults to 16.
 #' @param freq_range Length-2 numeric lower/upper band-edge in Hz. Defaults to
-#'   `c(64, 8000)`.
+#'   `c(64, 10000)`. The upper edge is capped just below the Nyquist frequency.
 #' @param env_cutoff Envelope low-pass cutoff in Hz. Defaults to 50.
 #' @param samp_rate Sample rate (Hz), required only when `input` is a numeric
 #'   vector.
@@ -48,7 +48,7 @@
 #' @seealso [make_all_matched_noise()]
 #' @export
 make_matched_noise <- function(input, output = NULL, n_bands = 16,
-                               freq_range = c(64, 8000), env_cutoff = 50,
+                               freq_range = c(64, 10000), env_cutoff = 50,
                                samp_rate = NULL, rms_match = TRUE,
                                seed = NULL) {
   # --- Resolve input to a numeric vector + sample rate -----------------------
