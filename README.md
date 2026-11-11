@@ -382,6 +382,36 @@ letters, digits, `.` and `-` only (no underscore).
 
 The timestamp uses `YYYYMMDD_HHMMSS` so filenames are unique and sortable.
 
+### Stimulus spectra (documentation of the stimuli)
+
+`plot_stimulus_spectra()` documents the stimuli: for each sample it reads
+`<id>_loud.wav`, `<id>_soft.wav` and `<id>_noise.wav` **at their original file
+levels (no gain applied)** and shows the loud vs. soft level difference and how
+well the matched noise reproduces the soft file.
+
+```r
+res <- plot_stimulus_spectra(output_dir = "stimulus_spectra",
+                             formats = c("png", "pdf"))
+res$summary
+```
+
+(or `source(system.file("scripts", "plot_stimulus_spectra.R", package =
+"MusPerDiscrimination"))`). Arguments: `samples_dir` (default: shipped
+samples), `ids`, `formats`, `nfft` (Welch segment length, default 16384).
+With `output_dir = NULL` the figure is drawn on the current device.
+
+Output per sample (`<id>_spectra.png`), four panels: (1) Welch long-term
+average spectrum (dB re full scale per Hz, 1/12-octave smoothed, log axis,
+~20 Hz-20 kHz); (2) 1/3-octave band levels; (3) noise minus soft band
+difference; (4) temporal envelope (10 ms RMS frames). The shaded area is the
+64 Hz-8 kHz range covered by the vocoder bands. Also written:
+`all_samples_spectra.png` (overview) and `stimulus_match_summary.csv`
+(RMS and peak dBFS per file, `loud_minus_soft_db`, `noise_minus_soft_db`,
+mean/max absolute 1/3-octave deviation overall and within 64 Hz-8 kHz,
+`shape_mean_abs_dev_db` = deviation after removing the overall level
+offset, and `env_cor` = correlation of the dB envelopes). Differences outside
+64 Hz-8 kHz are expected because the vocoder only covers that range.
+
 ## License
 
 MIT (see `LICENSE`).
