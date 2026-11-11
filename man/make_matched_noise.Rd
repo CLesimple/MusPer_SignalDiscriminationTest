@@ -8,7 +8,7 @@ make_matched_noise(
   input,
   output = NULL,
   n_bands = 16,
-  freq_range = c(64, 8000),
+  freq_range = c(64, 10000),
   env_cutoff = 50,
   samp_rate = NULL,
   rms_match = TRUE,
@@ -27,7 +27,7 @@ matched-noise object is returned.}
 \item{n_bands}{Number of vocoder bands. Defaults to 16.}
 
 \item{freq_range}{Length-2 numeric lower/upper band-edge in Hz. Defaults to
-\code{c(64, 8000)}.}
+\code{c(64, 10000)}. The upper edge is capped just below the Nyquist frequency.}
 
 \item{env_cutoff}{Envelope low-pass cutoff in Hz. Defaults to 50.}
 
@@ -53,7 +53,7 @@ stimulus for the single-interval music-vs-noise discrimination task.
 Algorithm (channel / noise vocoder):
 \enumerate{
 \item Split the signal into \code{n_bands} band-pass bands spaced on an ERB
-scale across \code{freq_range} (default 64-8000 Hz).
+scale across \code{freq_range} (default 64-10000 Hz).
 \item In each band, extract the temporal envelope via the Hilbert magnitude
 and low-pass smooth it at \code{env_cutoff} Hz.
 \item Band-pass white noise with the same band filter and multiply it by

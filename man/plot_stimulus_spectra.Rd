@@ -41,7 +41,7 @@ The summary columns are \code{sample}; \code{rms_loud_dbfs}, \code{rms_soft_dbfs
 \code{noise_minus_soft_db} (RMS level differences); \code{mean_abs_dev_db},
 \code{max_abs_dev_db}, \code{max_dev_hz} (noise vs soft, all 1/3-octave bands);
 \code{inrange_mean_abs_dev_db}, \code{inrange_max_abs_dev_db} (bands within the
-64 Hz - 8 kHz vocoder range); \code{shape_mean_abs_dev_db} (in range, after
+64 Hz - 10 kHz vocoder range); \code{shape_mean_abs_dev_db} (in range, after
 removing the overall level difference, i.e. the spectral \emph{shape} match);
 and \code{env_cor} (correlation of the dB envelopes of soft and noise).
 }
@@ -60,7 +60,7 @@ full scale per Hz, smoothed in 1/12-octave bands, log frequency axis,
 20 Hz - 20 kHz) of loud, soft and noise;
 \item 1/3-octave band levels (dB re full scale) of soft and noise (loud
 in grey);
-\item band-by-band difference noise minus soft (dB), with the 64 Hz - 8 kHz
+\item band-by-band difference noise minus soft (dB), with the 64 Hz - 10 kHz
 vocoder range shaded;
 \item temporal envelope (RMS in 10 ms frames, dB re full scale) of soft and
 noise.

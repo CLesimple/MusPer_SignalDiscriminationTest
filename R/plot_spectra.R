@@ -12,7 +12,7 @@
 #'    20 Hz - 20 kHz) of loud, soft and noise;
 #' 2. 1/3-octave band levels (dB re full scale) of soft and noise (loud
 #'    in grey);
-#' 3. band-by-band difference noise minus soft (dB), with the 64 Hz - 8 kHz
+#' 3. band-by-band difference noise minus soft (dB), with the 64 Hz - 10 kHz
 #'    vocoder range shaded;
 #' 4. temporal envelope (RMS in 10 ms frames, dB re full scale) of soft and
 #'    noise.
@@ -45,7 +45,7 @@
 #'   `noise_minus_soft_db` (RMS level differences); `mean_abs_dev_db`,
 #'   `max_abs_dev_db`, `max_dev_hz` (noise vs soft, all 1/3-octave bands);
 #'   `inrange_mean_abs_dev_db`, `inrange_max_abs_dev_db` (bands within the
-#'   64 Hz - 8 kHz vocoder range); `shape_mean_abs_dev_db` (in range, after
+#'   64 Hz - 10 kHz vocoder range); `shape_mean_abs_dev_db` (in range, after
 #'   removing the overall level difference, i.e. the spectral *shape* match);
 #'   and `env_cor` (correlation of the dB envelopes of soft and noise).
 #' @examples
@@ -195,7 +195,7 @@ plot_stimulus_spectra <- function(samples_dir = NULL, output_dir = NULL,
                  suffixes = c("_soft", "_noise"))
   bands$dev <- bands$db_noise - bands$db_soft
   ok <- is.finite(bands$dev)
-  inr <- ok & bands$freq >= 64 & bands$freq <= 8000
+  inr <- ok & bands$freq >= 64 & bands$freq <= 10000
   n <- min(length(a$soft$env$db), length(a$noise$env$db))
   es <- a$soft$env$db[seq_len(n)]
   en <- a$noise$env$db[seq_len(n)]
@@ -242,7 +242,7 @@ plot_stimulus_spectra <- function(samples_dir = NULL, output_dir = NULL,
 
 .shade_vocoder_range <- function() {
   u <- graphics::par("usr")
-  graphics::rect(64, u[3], 8000, u[4], border = NA,
+  graphics::rect(64, u[3], 10000, u[4], border = NA,
                  col = grDevices::adjustcolor("grey80", 0.35))
 }
 
@@ -310,11 +310,11 @@ plot_stimulus_spectra <- function(samples_dir = NULL, output_dir = NULL,
                   lwd = 2)
   .freq_axis()
   graphics::legend("topright", bty = "n", cex = 0.8,
-                   legend = c(sprintf("mean |dev| %.1f dB (64 Hz-8 kHz: %.1f)",
+                   legend = c(sprintf("mean |dev| %.1f dB (64 Hz-10 kHz: %.1f)",
                                       sm$mean_abs_dev_db, sm$inrange_mean_abs_dev_db),
                               sprintf("max |dev| %.1f dB at %.0f Hz",
                                       sm$max_abs_dev_db, sm$max_dev_hz),
-                              sprintf("shape dev (64 Hz-8 kHz) %.1f dB",
+                              sprintf("shape dev (64 Hz-10 kHz) %.1f dB",
                                       sm$shape_mean_abs_dev_db)))
 
   ys <- c(a$soft$env$db, a$noise$env$db)
