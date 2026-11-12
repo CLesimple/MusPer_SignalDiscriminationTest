@@ -415,9 +415,10 @@ mean/max absolute 1/3-octave deviation overall and within 64 Hz-10 kHz,
 offset, and `env_cor` = correlation of the dB envelopes). Differences outside
 64 Hz-10 kHz are expected because the vocoder only covers that range.
 
-The committed figures in `docs/stimulus_spectra/` were produced with the
-earlier 64 Hz-8 kHz vocoder and are outdated until the noise files are
-regenerated and the figures re-created.
+The committed figures in `docs/stimulus_spectra/` were produced from the
+current shipped files (soft files band-limited to 60 Hz-10 kHz, noise from the
+64 Hz-10 kHz vocoder); re-create them with the call above after changing any
+sample or noise file.
 
 ## License
 
