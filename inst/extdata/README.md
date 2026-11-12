@@ -32,7 +32,9 @@ once with [`make_all_matched_noise()`]. Do not regenerate the existing ones
 casually: each seed gives a different noise realisation, i.e. different
 stimuli, so thresholds would no longer be comparable with earlier data.
 The default vocoder range is 64 Hz - 10 kHz (16 bands); noise files generated
-with the older 64 Hz - 8 kHz default differ above 8 kHz.
+with the older 64 Hz - 8 kHz default differ above 8 kHz. The soft files are
+band-limited before the noise is generated (5th-order low-pass at 10 kHz and
+5th-order high-pass at 60 Hz; done outside the package).
 By default the noise onset/offset is also matched to the soft file's (first and
 last 150 ms, `edge_match = TRUE`, `edge_ms = 150`) and the first/last sample is
 exactly zero; only the edges differ from the plain vocoder output, the body is

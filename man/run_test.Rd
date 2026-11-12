@@ -26,7 +26,9 @@ run_test(
   adaptive_stop = FALSE,
   stop_sd = 2,
   min_trials = 20,
-  stop_reversals = 8
+  stop_reversals = 8,
+  training = FALSE,
+  training_level_db = -5
 )
 }
 \arguments{
@@ -103,10 +105,20 @@ trials) before the criterion is checked. Defaults to 20.}
 \item{stop_reversals}{Reversals needed by the Levitt staircase. Defaults to
 8 (the first 2 reversals, at the coarse step size, are discarded by the
 threshold estimate).}
+
+\item{training}{If \code{TRUE}, a short \code{\link[=run_training]{run_training()}} (practice trials with
+feedback, no adaptive engine) is run first for the same samples, task,
+language and playback. Its trials are saved separately in a
+\verb{_training.csv} file and never enter the history or summary. Default
+\code{FALSE}.}
+
+\item{training_level_db}{Gain (dB) of the soft part relative to its file
+level during training. Default -5.}
 }
 \value{
 A list with \code{summary} (one row per sample), \code{history} (one row per
-trial) and \code{files} (paths to the two written CSVs).
+trial), \code{files} (paths to the two written CSVs) and \code{training} (the
+\code{\link[=run_training]{run_training()}} result, or \code{NULL} if \code{training = FALSE}).
 }
 \description{
 Drives the full test for one subject and one condition.

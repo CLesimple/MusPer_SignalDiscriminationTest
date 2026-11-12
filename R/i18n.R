@@ -39,7 +39,31 @@ musper_languages <- function() {
     back_setup = "Back to setup",
     playback_error = "Playback error:",
     finished = "Test finished",
-    new_test = "New test"
+    new_test = "New test",
+    training = "Training",
+    training_intro_recognition = paste(
+      "You will hear a loud sound followed by a soft sound.",
+      "The soft sound is either music or noise.",
+      "Press MUSIC or NOISE, depending on what you heard.",
+      "This is a short practice. After each trial you will be told whether",
+      "your answer was correct."),
+    training_intro_detection = paste(
+      "You will hear a loud sound. Sometimes it is followed by a soft piece",
+      "of music, sometimes by silence.",
+      "Press YES if you heard the soft part, otherwise press NO.",
+      "This is a short practice. After each trial you will be told whether",
+      "your answer was correct."),
+    training_start = "Start training",
+    training_example = "Practice trial %d of %d",
+    training_correct = "Correct!",
+    training_incorrect = "Not correct",
+    training_fb_music = "That was music.",
+    training_fb_noise = "That was noise.",
+    training_fb_cue = "There was a soft part.",
+    training_fb_nocue = "There was no soft part.",
+    training_next = "Next",
+    training_done = "Training finished",
+    training_saved = "Training finished. Press the button to continue."
   ),
   de = list(
     listen = "Zuh\u00f6ren",
@@ -57,7 +81,31 @@ musper_languages <- function() {
     back_setup = "Zur\u00fcck zum Setup",
     playback_error = "Wiedergabefehler:",
     finished = "Test beendet",
-    new_test = "Neuer Test"
+    new_test = "Neuer Test",
+    training = "Training",
+    training_intro_recognition = paste(
+      "Sie h\u00f6ren zuerst einen lauten Klang und danach einen leisen.",
+      "Der leise Klang ist entweder Musik oder Rauschen.",
+      "Dr\u00fccken Sie Musik oder Rauschen, je nachdem, was Sie geh\u00f6rt",
+      "haben. Dies ist eine kurze \u00dcbung. Nach jedem Durchgang erfahren",
+      "Sie, ob Ihre Antwort richtig war."),
+    training_intro_detection = paste(
+      "Sie h\u00f6ren einen lauten Klang. Manchmal folgt darauf ein leises",
+      "St\u00fcck Musik, manchmal Stille.",
+      "Dr\u00fccken Sie Ja, wenn Sie den leisen Teil geh\u00f6rt haben,",
+      "sonst Nein. Dies ist eine kurze \u00dcbung. Nach jedem Durchgang",
+      "erfahren Sie, ob Ihre Antwort richtig war."),
+    training_start = "Training starten",
+    training_example = "\u00dcbungsdurchgang %d von %d",
+    training_correct = "Richtig!",
+    training_incorrect = "Leider falsch",
+    training_fb_music = "Das war Musik.",
+    training_fb_noise = "Das war Rauschen.",
+    training_fb_cue = "Es gab einen leisen Teil.",
+    training_fb_nocue = "Es gab keinen leisen Teil.",
+    training_next = "Weiter",
+    training_done = "Training beendet",
+    training_saved = "Training beendet. Dr\u00fccken Sie die Taste zum Fortfahren."
   )
 )
 
