@@ -51,6 +51,8 @@ previous runs.
 enter the SPL meter reading, and store the calibration once. It is
 loaded automatically afterwards; the test is blocked if the device,
 channel or sample rate differ from the calibrated setup.
+\item \strong{Training}: a short practice run (button on the setup screen) with
+feedback after each trial; see \code{\link[=run_training]{run_training()}}.
 \item \strong{Test}: large response buttons (music/noise or yes/no).
 }
 }

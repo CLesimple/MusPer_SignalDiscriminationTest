@@ -15,6 +15,8 @@
 #'     enter the SPL meter reading, and store the calibration once. It is
 #'     loaded automatically afterwards; the test is blocked if the device,
 #'     channel or sample rate differ from the calibrated setup.
+#'   \item **Training**: a short practice run (button on the setup screen) with
+#'     feedback after each trial; see [run_training()].
 #'   \item **Test**: large response buttons (music/noise or yes/no).
 #' }
 #'
@@ -87,6 +89,9 @@ body { background:#f4f6f8; font-size:22px; }
 .ok { color:#1a7f37; font-weight:bold; } .bad { color:#c62828; font-weight:bold; }
 .listen { text-align:center; font-size:64px; margin-top:120px; color:#555; }
 .progress-line { text-align:center; color:#666; margin-bottom:16px; }
+.fb { text-align:center; font-size:48px; margin-top:60px; }
+.fb-text { text-align:center; font-size:36px; color:#444; margin:24px 0; }
+.card.intro { font-size:30px; }
 "
 
 build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
@@ -152,6 +157,8 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       shiny::numericInput("channel", "Output channel (1-based)", 1, min = 1, max = 64),
       shiny::uiOutput("cal_status"),
       shiny::actionButton("to_cal", "Calibration..."),
+      shiny::numericInput("training_level", "Training: gain of the soft part (dB re file level)", 10, min = -20, max = 30, step = 1),
+      shiny::actionButton("start_training", "Training (practice)"),
       shiny::actionButton("start", "Start test", class = "btn-primary"),
       shiny::h3("Previous runs"),
       shiny::tableOutput("runs")
@@ -170,6 +177,8 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       shiny::tableOutput("cal_history")
     )),
     shiny::conditionalPanel("output.screen == 'test'", shiny::uiOutput("test_ui")),
+    shiny::conditionalPanel("output.screen == 'training'",
+                            shiny::uiOutput("training_ui")),
     shiny::conditionalPanel("output.screen == 'done'",
                             shiny::uiOutput("done_ui"))
   )
@@ -178,7 +187,9 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
     rv <- shiny::reactiveValues(
       screen = "setup", cal = load_calibration(calibration_dir),
       cal_tick = 0, runs = list_runs(output_dir), session = NULL,
-      phase = "idle", ticks = 0, trial = NULL, error = NULL, summary = NULL
+      phase = "idle", ticks = 0, trial = NULL, error = NULL, summary = NULL,
+      training = NULL, tphase = "idle", tticks = 0, ttrial = NULL,
+      tfb = NULL, terror = NULL
     )
     output$screen <- shiny::renderText(rv$screen)
     shiny::outputOptions(output, "screen", suspendWhenHidden = FALSE)
@@ -273,17 +284,33 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       rv$screen <- "setup"
     })
 
-    shiny::observeEvent(input$start, {
+    # Checks shared by the test and the training: valid IDs, samples,
+    # calibration (blocks real playback if device/channel/rate changed).
+    precheck <- function() {
       if (!valid_id(input$subject) || !valid_id(input$condition)) {
         shiny::showNotification(
           "Participant and condition: letters, digits, '.' or '-' only.",
           type = "error")
-        return()
+        return(FALSE)
       }
       if (length(input$samples) == 0) {
         shiny::showNotification("Select at least one sample.", type = "error")
-        return()
+        return(FALSE)
       }
+      chk <- cal_check()
+      if (nzchar(input$device) && !chk$ok) {
+        shiny::showNotification(paste("Blocked:", paste(chk$problems, collapse = " ")),
+                                type = "error", duration = 10)
+        return(FALSE)
+      }
+      if (!nzchar(input$device)) {
+        shiny::showNotification("Dry run: no sound will be played.",
+                                type = "warning")
+      }
+      TRUE
+    }
+
+    shiny::observeEvent(input$start, {
       adaptive <- isTRUE(input$adaptive_stop)
       if (adaptive && isTRUE(input$min_trials > input$n_trials)) {
         shiny::showNotification(
@@ -291,16 +318,7 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
           type = "error")
         return()
       }
-      chk <- cal_check()
-      if (nzchar(input$device) && !chk$ok) {
-        shiny::showNotification(paste("Blocked:", paste(chk$problems, collapse = " ")),
-                                type = "error", duration = 10)
-        return()
-      }
-      if (!nzchar(input$device)) {
-        shiny::showNotification("Dry run: no sound will be played.",
-                                type = "warning")
-      }
+      if (!precheck()) return()
       rv$session <- session_new(
         input$subject, input$condition, input$samples, task = input$task,
         engine = input$engine, n_trials = input$n_trials,
@@ -377,6 +395,129 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       rv$phase <- "idle"
       rv$session <- NULL
       rv$screen <- "setup"
+    })
+
+    # ---- Training (practice trials with feedback, no adaptive engine) -------
+    shiny::observeEvent(input$start_training, {
+      if (!precheck()) return()
+      lvl <- input$training_level
+      if (!is.numeric(lvl) || length(lvl) != 1 || is.na(lvl)) {
+        shiny::showNotification("Enter the training gain in dB.", type = "error")
+        return()
+      }
+      rv$training <- training_new(
+        input$subject, input$condition, input$samples, task = input$task,
+        level_db = lvl, calibration = rv$cal, playback = make_playback(),
+        stimulus_loader = .default_stimulus_loader(samples_dir),
+        language = if (is.null(input$language)) language else input$language)
+      rv$terror <- NULL
+      rv$tfb <- NULL
+      rv$tphase <- "intro"
+      rv$screen <- "training"
+    })
+    shiny::observeEvent(input$t_start, {
+      if (identical(rv$tphase, "intro")) rv$tphase <- "next"
+    })
+    shiny::observeEvent(rv$tphase, {
+      if (rv$tphase != "next") return()
+      t <- rv$training
+      trial <- training_next(t)
+      if (is.null(trial)) {
+        training_write(t, output_dir)
+        rv$tphase <- "done"
+      } else {
+        rv$ttrial <- trial
+        rv$tticks <- 0
+        rv$tphase <- "listen"
+      }
+    })
+    shiny::observe({
+      if (rv$tphase == "listen") {
+        shiny::invalidateLater(400, session)
+        n <- shiny::isolate(rv$tticks)
+        if (n < 1) {
+          rv$tticks <- n + 1
+        } else {
+          rv$tticks <- 0
+          ok <- tryCatch({ training_play(shiny::isolate(rv$training)); TRUE },
+                         error = function(e) {
+                           rv$terror <- conditionMessage(e)
+                           FALSE
+                         })
+          rv$tphase <- if (ok) "respond" else "error"
+        }
+      }
+    })
+    train_answer <- function(idx) {
+      if (!identical(rv$tphase, "respond")) return()
+      t <- rv$training
+      rv$tfb <- training_answer(t, t$cfg$labels[idx])
+      rv$tphase <- "feedback"
+    }
+    shiny::observeEvent(input$tresp_a, train_answer(1))
+    shiny::observeEvent(input$tresp_b, train_answer(2))
+    shiny::observeEvent(input$t_next, {
+      if (identical(rv$tphase, "feedback")) rv$tphase <- "next"
+    })
+    train_leave <- function() {
+      rv$tphase <- "idle"
+      rv$training <- NULL
+      rv$screen <- "setup"
+    }
+    shiny::observeEvent(input$t_abort, train_leave())
+    shiny::observeEvent(input$t_finish, train_leave())
+
+    output$training_ui <- shiny::renderUI({
+      t <- rv$training
+      if (is.null(t)) return(NULL)
+      lang <- t$cfg$language
+      ph <- rv$tphase
+      title <- musper_text("training", lang)
+      if (ph %in% c("listen", "respond", "feedback", "error") &&
+          !is.null(rv$ttrial)) {
+        title <- paste(title, "-", sprintf(musper_text("training_example", lang),
+                                           rv$ttrial$trial, nrow(t$plan)))
+      }
+      head <- shiny::div(class = "progress-line", title)
+      body <- if (ph == "intro") {
+        shiny::div(class = "card intro",
+          shiny::p(musper_text(paste0("training_intro_", t$cfg$task), lang)),
+          shiny::actionButton("t_start", musper_text("training_start", lang),
+                              class = "btn-primary"))
+      } else if (ph == "error") {
+        shiny::div(class = "card bad",
+                   paste(musper_text("playback_error", lang), rv$terror))
+      } else if (ph == "respond") {
+        txt <- response_button_text(t$cfg$task, lang)
+        cls <- if (t$cfg$task == "detection") "big-btn long" else "big-btn"
+        shiny::fluidRow(
+          shiny::column(6, shiny::actionButton("tresp_a", txt[1], class = paste(cls, "btn-success"))),
+          shiny::column(6, shiny::actionButton("tresp_b", txt[2], class = paste(cls, "btn-danger"))))
+      } else if (ph == "feedback") {
+        fb <- rv$tfb
+        shiny::tagList(
+          shiny::div(class = paste("fb", if (fb$correct) "ok" else "bad"),
+                     musper_text(if (fb$correct) "training_correct" else
+                       "training_incorrect", lang)),
+          shiny::div(class = "fb-text", musper_text(fb$feedback, lang)),
+          shiny::div(style = "text-align:center",
+                     shiny::actionButton("t_next",
+                                         musper_text("training_next", lang),
+                                         class = "btn-primary")))
+      } else if (ph == "done") {
+        shiny::div(class = "card intro",
+          shiny::h3(musper_text("training_done", lang)),
+          shiny::p(musper_text("training_saved", lang)),
+          shiny::actionButton("t_finish", musper_text("training_next", lang),
+                              class = "btn-primary"))
+      } else {
+        shiny::div(class = "listen", musper_text("listen", lang))
+      }
+      shiny::tagList(head, body,
+                     if (ph != "done") {
+                       shiny::actionButton("t_abort", musper_text("abort", lang),
+                                           class = "btn-default")
+                     })
     })
 
     output$test_ui <- shiny::renderUI({

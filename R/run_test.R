@@ -83,9 +83,17 @@
 #' @param stop_reversals Reversals needed by the Levitt staircase. Defaults to
 #'   8 (the first 2 reversals, at the coarse step size, are discarded by the
 #'   threshold estimate).
+#' @param training If `TRUE`, a short [run_training()] (practice trials with
+#'   feedback, no adaptive engine) is run first for the same samples, task,
+#'   language and playback. Its trials are saved separately in a
+#'   `_training.csv` file and never enter the history or summary. Default
+#'   `FALSE`.
+#' @param training_level_db Gain (dB) of the soft part relative to its file
+#'   level during training. Default 10.
 #'
 #' @return A list with `summary` (one row per sample), `history` (one row per
-#'   trial) and `files` (paths to the two written CSVs).
+#'   trial), `files` (paths to the two written CSVs) and `training` (the
+#'   [run_training()] result, or `NULL` if `training = FALSE`).
 #'
 #' @examples
 #' res <- run_test(
@@ -113,7 +121,8 @@ run_test <- function(subject_id, condition, samples = NULL,
                      catch_rate = 0.2, playback = NULL, responder = NULL,
                      gap_ms = 0, interleave = TRUE, language = "en",
                      adaptive_stop = FALSE, stop_sd = 2, min_trials = 20,
-                     stop_reversals = 8) {
+                     stop_reversals = 8, training = FALSE,
+                     training_level_db = 10) {
   engine <- match.arg(engine)
   task <- match.arg(task)
 
@@ -162,6 +171,16 @@ run_test <- function(subject_id, condition, samples = NULL,
                    stop_reversals = stop_reversals)
   task_labels <- s$cfg$labels
 
+  train <- NULL
+  if (isTRUE(training)) {
+    train <- run_training(
+      subject_id, condition, samples = samples, task = task,
+      level_db = training_level_db, observer = observer,
+      calibration = calibration, output_dir = output_dir,
+      stimulus_loader = stimulus_loader, playback = playback,
+      responder = responder, gap_ms = gap_ms, language = language)
+  }
+
   while (!is.null(trial <- session_next(s))) {
     if (!is.null(observer)) {
       response <- .observer_response(observer, task, trial, task_labels)
@@ -174,7 +193,8 @@ run_test <- function(subject_id, condition, samples = NULL,
 
   res <- session_results(s)
   files <- session_write(s, output_dir)
-  list(summary = res$summary, history = res$history, files = files)
+  list(summary = res$summary, history = res$history, files = files,
+       training = train)
 }
 
 # Translate a simulated observer's output into a response label.

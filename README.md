@@ -188,6 +188,13 @@ recordings are the whole point of the paradigm.
 reproducible and calibrated. Band count, frequency range, and envelope cutoff
 are exposed as parameters (defaults: `n_bands = 16`, range `64 Hz – 10 kHz`).
 
+> **Stimulus preparation note:** the soft files are band-limited before the
+> noise is generated: 5th-order low-pass at 10 kHz and 5th-order **high-pass at
+> 60 Hz**. The high-pass removes very low-frequency energy that the vocoder
+> (lowest band edge 64 Hz) cannot reproduce, so the bandwidth is consistent
+> across all stimuli. The filtering is done outside the package; the noise is
+> generated from the filtered soft files.
+
 ### Catch trials: recognition vs. detection
 
 - **Recognition task (default, `task = "recognition"`)**: in a forced
@@ -316,6 +323,33 @@ logs instead of playing.
 
 Programmatic use: `run_test(..., task = "detection", calibration = load_calibration(), playback = new_playback("asio", device = "ASIO Fireface", channel = 1), responder = console_responder)`.
 `playback_self_check()` verifies sample rate, channel routing and clipping.
+
+### Training (practice run)
+
+A short practice run to get participants used to the sounds and the task; run
+it once before the real tests. In the app use **Training (practice)** on the
+setup screen (same participant, condition, task, samples and language as the
+test); programmatically use `run_training()` or `run_test(..., training = TRUE)`
+(training first, then the test).
+
+- **Level**: the soft part is played at a configurable gain relative to its file
+  level (`level_db`, default **+10 dB**; app field *Training: gain of the soft
+  part*). With the current stimuli the loud files are at -23 dBFS and the soft
+  files at -43 dBFS, so +10 dB corresponds to a loud-soft difference of 10 dB,
+  well above the typical threshold. The gain is capped so it never clips.
+- **Trials, no adaptive engine**: recognition = one example per selected sample
+  (4 with the default samples), half music and half noise in random order
+  (with 1 sample: one music and one noise example). Detection = 2 examples, one
+  with the soft part (cue) and one without (catch).
+- **Feedback** after each trial (correct / not correct, and what it was, e.g.
+  "That was music" or "There was no soft part"), plus a short instruction text
+  before the first trial. All texts are in English and German (`R/i18n.R`).
+- **Output**: training is saved **separately** as
+  `<subjectID>_<condition>_<timestamp>_training.csv` (columns as in the history
+  file plus `training = TRUE`; response labels stay canonical). It never enters
+  the `_history.csv`/`_summary.csv` files and is ignored by the app's list of
+  previous runs. Aborting a training saves nothing. `run_training(...,
+  output_dir = NULL)` writes nothing.
 
 ### Language (English / German)
 
