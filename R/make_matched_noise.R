@@ -33,6 +33,27 @@
 #'   vector.
 #' @param rms_match If `TRUE` (default) the output RMS is matched to the input.
 #' @param seed Optional integer seed for the noise carrier (reproducibility).
+#' @param edge_match If `TRUE` (default) the first and last `edge_ms` of the
+#'   noise are post-processed so that their short-time envelope follows the
+#'   input's own onset/offset (see Details). Set to `FALSE` to get the plain
+#'   vocoder output.
+#' @param edge_ms Duration (ms) of the onset and offset regions treated by
+#'   `edge_match`. Defaults to 150. It is limited to half the signal length.
+#'
+#' @details
+#' **Edge matching.** The FFT-domain vocoder is zero-phase and circular, so it
+#' smears band energy slightly before an onset and after an offset. When the
+#' input fades in from digital silence this makes the noise audibly start
+#' earlier / louder than the input, which would give a cue unrelated to fine
+#' structure. With `edge_match = TRUE`, a gain is applied to the noise in the
+#' first and last `edge_ms` so that its short-time power (5 ms Hann window)
+#' equals the input's. The gain is computed in the log domain, held for the
+#' first half of the edge region and then raised-cosine crossfaded to unity,
+#' so the body of the noise (everything beyond `edge_ms`) is bit-identical to
+#' the output with `edge_match = FALSE` for the same seed. The gain is limited
+#' to -60 / +15 dB, and a 2 ms raised-cosine fade forces the first and last
+#' sample to exactly zero (no click). The overall RMS is matched *before* this
+#' step, so it can change by a negligible amount.
 #'
 #' @return If `output` is `NULL`, a [tuneR::Wave] object when `input` was a
 #'   file path or Wave, or a numeric vector when `input` was numeric;
@@ -50,7 +71,7 @@
 make_matched_noise <- function(input, output = NULL, n_bands = 16,
                                freq_range = c(64, 10000), env_cutoff = 50,
                                samp_rate = NULL, rms_match = TRUE,
-                               seed = NULL) {
+                               seed = NULL, edge_match = TRUE, edge_ms = 150) {
   # --- Resolve input to a numeric vector + sample rate -----------------------
   bit <- 16
   if (is.character(input)) {
@@ -147,6 +168,11 @@ make_matched_noise <- function(input, output = NULL, n_bands = 16,
   peak <- max(abs(out))
   if (peak >= 1) out <- out / peak * 0.999  # guard against clipping
 
+  # --- Edge envelope matching (after RMS match, body untouched) ------------
+  if (edge_match) {
+    out <- .match_noise_edges(x, out, samp_rate, edge_ms = edge_ms)
+  }
+
   # --- Return / write --------------------------------------------------------
   numeric_input <- is.numeric(input) && !inherits(input, "Wave")
   if (is.null(output)) {
@@ -166,6 +192,64 @@ make_matched_noise <- function(input, output = NULL, n_bands = 16,
   )
   tuneR::writeWave(wobj, filename = output)
   invisible(output)
+}
+
+#' Impose the input's onset/offset envelope on the noise (internal)
+#'
+#' @param soft Numeric reference signal (scaled -1..1).
+#' @param noise Numeric noise signal of the same length.
+#' @param sr Sample rate (Hz).
+#' @param edge_ms Length of each edge region in ms.
+#' @param win_ms Power-smoothing window (Hann) in ms.
+#' @param fade_ms Raised-cosine fade forcing the first/last sample to zero.
+#' @param max_gain_db,min_gain_db Gain limits in dB.
+#' @return The noise with modified edges; samples beyond the edge regions are
+#'   returned unchanged.
+#' @noRd
+.match_noise_edges <- function(soft, noise, sr, edge_ms = 150, win_ms = 5,
+                               fade_ms = 2, max_gain_db = 15,
+                               min_gain_db = -60) {
+  n <- length(noise)
+  n_edge <- min(round(edge_ms / 1000 * sr), floor(n / 2))
+  if (n_edge < 2) return(noise)
+  L <- max(3L, round(win_ms / 1000 * sr))
+  if (L %% 2 == 0) L <- L + 1L
+  L <- min(L, 2L * floor((n - 1) / 2) - 1L)
+  if (L < 3) return(noise)
+  half <- (L - 1) / 2
+
+  kernel <- 0.5 - 0.5 * cos(2 * pi * (1:L) / (L + 1))
+  kernel <- kernel / sum(kernel)
+  smooth_power <- function(v) {
+    p <- v^2
+    padded <- c(rev(p[2:(half + 1)]), p, rev(p[(n - half):(n - 1)]))
+    as.numeric(stats::filter(padded, kernel, sides = 2))[(half + 1):(half + n)]
+  }
+  floor_pw <- 1e-14
+  g_db <- 10 * log10(pmax(smooth_power(soft), floor_pw)) -
+    10 * log10(pmax(smooth_power(noise), floor_pw))
+  g_db <- pmin(pmax(g_db, min_gain_db), max_gain_db)
+
+  # Weight: 1 for the first half of the edge region, then raised-cosine to 0.
+  hold <- floor(n_edge / 2)
+  w <- numeric(n)
+  idx <- seq_len(n_edge)
+  w[idx] <- ifelse(idx <= hold, 1,
+                   0.5 + 0.5 * cos(pi * (idx - hold) / (n_edge - hold + 1)))
+  w[n + 1 - idx] <- w[idx]
+  gain <- 10^(g_db * w / 20)
+  gain[w == 0] <- 1
+
+  out <- noise
+  edge_idx <- which(w > 0)
+  out[edge_idx] <- noise[edge_idx] * gain[edge_idx]
+
+  # Exact zero at the first and last sample (no click).
+  fade_n <- max(2L, min(round(fade_ms / 1000 * sr), n_edge))
+  fade <- 0.5 - 0.5 * cos(pi * (0:(fade_n - 1)) / fade_n)
+  out[seq_len(fade_n)] <- out[seq_len(fade_n)] * fade
+  out[n + 1 - seq_len(fade_n)] <- out[n + 1 - seq_len(fade_n)] * fade
+  pmax(pmin(out, 0.999), -0.999)
 }
 
 #' Generate matched noise for every sample folder

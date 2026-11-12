@@ -48,3 +48,56 @@ test_that("default vocoder range extends to 10 kHz", {
   expect_gt(band_rms(wide, 8500, 9800), 0.3 * band_rms(x, 8500, 9800))
   expect_lt(band_rms(old, 8500, 9800), 0.01 * band_rms(x, 8500, 9800))
 })
+
+edge_test_signal <- function(sr = 16000, dur = 2) {
+  set.seed(21)
+  n <- sr * dur
+  fade <- 0.1 * sr
+  env <- c(0.5 - 0.5 * cos(pi * seq(0, 1, length.out = fade)),
+           rep(1, n - 2 * fade),
+           0.5 + 0.5 * cos(pi * seq(0, 1, length.out = fade)))
+  0.05 * stats::rnorm(n) * env^2
+}
+
+short_rms_db <- function(v, sr, ms, last = FALSE) {
+  m <- round(sr * ms / 1000)
+  seg <- if (last) utils::tail(v, m) else utils::head(v, m)
+  20 * log10(sqrt(mean(seg^2)))
+}
+
+test_that("edge matching makes the noise onset/offset follow the input", {
+  sr <- 16000
+  x <- edge_test_signal(sr)
+  nz <- make_matched_noise(x, samp_rate = sr, seed = 1)
+  for (ms in c(10, 100)) {
+    expect_lt(abs(short_rms_db(nz, sr, ms) - short_rms_db(x, sr, ms)), 2)
+    expect_lt(abs(short_rms_db(nz, sr, ms, TRUE) -
+                    short_rms_db(x, sr, ms, TRUE)), 2)
+  }
+})
+
+test_that("edge matching leaves the body bit-identical and zeroes the ends", {
+  sr <- 16000
+  x <- edge_test_signal(sr)
+  on <- make_matched_noise(x, samp_rate = sr, seed = 1)
+  off <- make_matched_noise(x, samp_rate = sr, seed = 1, edge_match = FALSE)
+  n <- length(x)
+  edge <- round(0.15 * sr)
+  body <- (edge + 1):(n - edge)
+  expect_identical(on[body], off[body])
+  expect_false(identical(on[seq_len(edge)], off[seq_len(edge)]))
+  expect_equal(on[1], 0)
+  expect_equal(on[n], 0)
+  expect_gt(abs(off[1]), 0)
+  expect_lt(max(abs(diff(utils::head(on, 20)))), 0.01)
+})
+
+test_that("edge_ms controls the width of the treated region", {
+  sr <- 16000
+  x <- edge_test_signal(sr)
+  off <- make_matched_noise(x, samp_rate = sr, seed = 1, edge_match = FALSE)
+  on <- make_matched_noise(x, samp_rate = sr, seed = 1, edge_ms = 50)
+  changed <- which(on != off)
+  expect_lte(max(changed[changed < length(x) / 2]), round(0.05 * sr))
+  expect_gte(min(changed[changed > length(x) / 2]), length(x) - round(0.05 * sr))
+})

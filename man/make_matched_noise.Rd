@@ -12,7 +12,9 @@ make_matched_noise(
   env_cutoff = 50,
   samp_rate = NULL,
   rms_match = TRUE,
-  seed = NULL
+  seed = NULL,
+  edge_match = TRUE,
+  edge_ms = 150
 )
 }
 \arguments{
@@ -37,6 +39,14 @@ vector.}
 \item{rms_match}{If \code{TRUE} (default) the output RMS is matched to the input.}
 
 \item{seed}{Optional integer seed for the noise carrier (reproducibility).}
+
+\item{edge_match}{If \code{TRUE} (default) the first and last \code{edge_ms} of the
+noise are post-processed so that their short-time envelope follows the
+input's own onset/offset (see Details). Set to \code{FALSE} to get the plain
+vocoder output.}
+
+\item{edge_ms}{Duration (ms) of the onset and offset regions treated by
+\code{edge_match}. Defaults to 150. It is limited to half the signal length.}
 }
 \value{
 If \code{output} is \code{NULL}, a \link[tuneR:Wave]{tuneR::Wave} object when \code{input} was a
@@ -63,6 +73,20 @@ that band's envelope.
 
 Filtering is implemented in the frequency domain (FFT) so the package needs
 no additional DSP dependency beyond base R and \pkg{tuneR}.
+
+\strong{Edge matching.} The FFT-domain vocoder is zero-phase and circular, so it
+smears band energy slightly before an onset and after an offset. When the
+input fades in from digital silence this makes the noise audibly start
+earlier / louder than the input, which would give a cue unrelated to fine
+structure. With \code{edge_match = TRUE}, a gain is applied to the noise in the
+first and last \code{edge_ms} so that its short-time power (5 ms Hann window)
+equals the input's. The gain is computed in the log domain, held for the
+first half of the edge region and then raised-cosine crossfaded to unity,
+so the body of the noise (everything beyond \code{edge_ms}) is bit-identical to
+the output with \code{edge_match = FALSE} for the same seed. The gain is limited
+to -60 / +15 dB, and a 2 ms raised-cosine fade forces the first and last
+sample to exactly zero (no click). The overall RMS is matched \emph{before} this
+step, so it can change by a negligible amount.
 }
 \examples{
 sr <- 16000

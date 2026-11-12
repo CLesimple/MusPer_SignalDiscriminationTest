@@ -47,7 +47,12 @@
 #'   `inrange_mean_abs_dev_db`, `inrange_max_abs_dev_db` (bands within the
 #'   64 Hz - 10 kHz vocoder range); `shape_mean_abs_dev_db` (in range, after
 #'   removing the overall level difference, i.e. the spectral *shape* match);
-#'   and `env_cor` (correlation of the dB envelopes of soft and noise).
+#'   and `env_cor` (correlation of the dB envelopes of soft and noise);
+#'   `env_cor_ex_edges` (the same, excluding the first and last 100 ms);
+#'   `first10_/last10_/first100_/last100_noise_minus_soft_db` (RMS level
+#'   difference noise minus soft in the first/last 10 ms and 100 ms, which
+#'   shows onset/offset cues); and `first_sample_*` / `last_sample_*` (absolute
+#'   amplitude of the first and last sample, full scale = 1).
 #' @examples
 #' \dontrun{
 #' res <- plot_stimulus_spectra(output_dir = "stimulus_spectra")
@@ -171,6 +176,12 @@ plot_stimulus_spectra <- function(samples_dir = NULL, output_dir = NULL,
        db = 20 * log10(pmax(rms, 1e-6)))
 }
 
+.edge_level_db <- function(x, sr, ms, last = FALSE) {
+  m <- min(length(x), max(1L, round(sr * ms / 1000)))
+  seg <- if (last) utils::tail(x, m) else utils::head(x, m)
+  20 * log10(max(.rms(seg), 1e-10))
+}
+
 .analyse_stimulus <- function(paths, nfft = 16384) {
   out <- lapply(paths, function(p) {
     w <- wave_to_numeric(tuneR::readWave(p))
@@ -180,6 +191,12 @@ plot_stimulus_spectra <- function(samples_dir = NULL, output_dir = NULL,
     list(sr = w$sr,
          rms_dbfs = 20 * log10(max(.rms(w$x), 1e-10)),
          peak_dbfs = 20 * log10(max(max(abs(w$x)), 1e-10)),
+         edges = list(
+           first10 = .edge_level_db(w$x, w$sr, 10),
+           last10 = .edge_level_db(w$x, w$sr, 10, last = TRUE),
+           first100 = .edge_level_db(w$x, w$sr, 100),
+           last100 = .edge_level_db(w$x, w$sr, 100, last = TRUE),
+           first_sample = abs(w$x[1]), last_sample = abs(w$x[length(w$x)])),
          ltas = data.frame(freq = fc_smooth,
                            db = .band_levels(psd, fc_smooth, 12, min_bins = 1,
                                              density = TRUE)),
@@ -201,6 +218,11 @@ plot_stimulus_spectra <- function(samples_dir = NULL, output_dir = NULL,
   en <- a$noise$env$db[seq_len(n)]
   keep <- es > max(es) - 60 & en > max(en) - 60
   env_cor <- if (sum(keep) > 2) stats::cor(es[keep], en[keep]) else NA_real_
+  # Same, excluding the first and last 100 ms (onset / offset).
+  tt <- a$soft$env$time[seq_len(n)]
+  keep_x <- keep & tt > 0.1 & tt < max(tt) + 0.005 - 0.1
+  env_cor_ex <- if (sum(keep_x) > 2) stats::cor(es[keep_x], en[keep_x]) else NA_real_
+  ed <- function(k) a$noise$edges[[k]] - a$soft$edges[[k]]
   d <- bands$dev[ok]
   data.frame(
     sample = id,
@@ -216,7 +238,16 @@ plot_stimulus_spectra <- function(samples_dir = NULL, output_dir = NULL,
     inrange_mean_abs_dev_db = mean(abs(bands$dev[inr])),
     inrange_max_abs_dev_db = max(abs(bands$dev[inr])),
     shape_mean_abs_dev_db = mean(abs(bands$dev[inr] - mean(bands$dev[inr]))),
-    env_cor = env_cor, stringsAsFactors = FALSE
+    env_cor = env_cor, env_cor_ex_edges = env_cor_ex,
+    first10_noise_minus_soft_db = ed("first10"),
+    last10_noise_minus_soft_db = ed("last10"),
+    first100_noise_minus_soft_db = ed("first100"),
+    last100_noise_minus_soft_db = ed("last100"),
+    first_sample_soft = a$soft$edges$first_sample,
+    first_sample_noise = a$noise$edges$first_sample,
+    last_sample_soft = a$soft$edges$last_sample,
+    last_sample_noise = a$noise$edges$last_sample,
+    stringsAsFactors = FALSE
   )
 }
 
