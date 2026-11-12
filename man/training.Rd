@@ -15,7 +15,7 @@ training_new(
   condition,
   samples,
   task = c("recognition", "detection"),
-  level_db = 10,
+  level_db = -5,
   calibration = NULL,
   playback = NULL,
   stimulus_loader = NULL,
@@ -41,7 +41,7 @@ training_write(t, output_dir)
 \item{task}{\code{"recognition"} or \code{"detection"}.}
 
 \item{level_db}{Training gain (dB) of the soft part relative to its file
-level. Default 10.}
+level. Default -5.}
 
 \item{calibration}{Optional calibration (only its ID is recorded).}
 
@@ -87,8 +87,8 @@ participant knows what to listen for and what "nothing" sounds like.}
 
 The training level \code{level_db} is the broadband gain in dB of the soft part
 relative to its level in the sample file (the same variable as the adaptive
-level of the test, default \code{+10}). With soft files 20 dB below the loud
-files this equals a loud-to-soft level difference of 10 dB. It is capped
+level of the test, default \code{-5}). With soft files 20 dB below the loud
+files this equals a loud-to-soft level difference of 25 dB. It is capped
 per sample so that the soft part never clips.
 
 Training results are \strong{not} part of the threshold results: they are saved

@@ -19,8 +19,8 @@
 #'
 #' The training level `level_db` is the broadband gain in dB of the soft part
 #' relative to its level in the sample file (the same variable as the adaptive
-#' level of the test, default `+10`). With soft files 20 dB below the loud
-#' files this equals a loud-to-soft level difference of 10 dB. It is capped
+#' level of the test, default `-5`). With soft files 20 dB below the loud
+#' files this equals a loud-to-soft level difference of 25 dB. It is capped
 #' per sample so that the soft part never clips.
 #'
 #' Training results are **not** part of the threshold results: they are saved
@@ -32,7 +32,7 @@
 #' @param samples Character vector of sample IDs.
 #' @param task `"recognition"` or `"detection"`.
 #' @param level_db Training gain (dB) of the soft part relative to its file
-#'   level. Default 10.
+#'   level. Default -5.
 #' @param calibration Optional calibration (only its ID is recorded).
 #' @param playback Optional playback object from [new_playback()].
 #' @param stimulus_loader `function(id, type)` returning a [tuneR::Wave] or
@@ -75,7 +75,7 @@ NULL
 #' @keywords internal
 training_new <- function(subject_id, condition, samples,
                          task = c("recognition", "detection"),
-                         level_db = 10, calibration = NULL, playback = NULL,
+                         level_db = -5, calibration = NULL, playback = NULL,
                          stimulus_loader = NULL, gap_ms = 0, language = "en") {
   task <- match.arg(task)
   language <- .check_language(language)
@@ -231,7 +231,7 @@ training_write <- function(t, output_dir) {
 #' @inheritParams run_test
 #' @param samples Sample IDs to practise with (default: the installed samples).
 #' @param level_db Training gain in dB of the soft part relative to its file
-#'   level. Default 10.
+#'   level. Default -5.
 #' @param output_dir Directory for the training CSV. If `NULL` nothing is
 #'   written.
 #' @param observer Optional simulated observer (as for [run_test()]); the
@@ -248,7 +248,7 @@ training_write <- function(t, output_dir) {
 #' @export
 run_training <- function(subject_id, condition, samples = NULL,
                          task = c("recognition", "detection"),
-                         level_db = 10, observer = NULL, calibration = NULL,
+                         level_db = -5, observer = NULL, calibration = NULL,
                          output_dir = ".", extdata_dir = NULL,
                          stimulus_loader = NULL, playback = NULL,
                          responder = NULL, gap_ms = 0, language = "en") {

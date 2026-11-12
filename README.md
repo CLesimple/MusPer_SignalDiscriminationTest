@@ -333,10 +333,12 @@ test); programmatically use `run_training()` or `run_test(..., training = TRUE)`
 (training first, then the test).
 
 - **Level**: the soft part is played at a configurable gain relative to its file
-  level (`level_db`, default **+10 dB**; app field *Training: gain of the soft
+  level (`level_db`, default **-5 dB**; app field *Training: gain of the soft
   part*). With the current stimuli the loud files are at -23 dBFS and the soft
-  files at -43 dBFS, so +10 dB corresponds to a loud-soft difference of 10 dB,
-  well above the typical threshold. The gain is capped so it never clips.
+  files at -43 dBFS, so -5 dB corresponds to a loud-soft difference of 25 dB:
+  clearly audible, but still distinctly softer than the loud part, so
+  participants get the impression of loud versus soft. Raise the gain (e.g. 0
+  or +10) for an easier practice. The gain is capped so it never clips.
 - **Trials, no adaptive engine**: recognition = one example per selected sample
   (4 with the default samples), half music and half noise in random order
   (with 1 sample: one music and one noise example). Detection = 2 examples, one

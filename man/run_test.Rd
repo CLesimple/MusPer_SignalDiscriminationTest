@@ -28,7 +28,7 @@ run_test(
   min_trials = 20,
   stop_reversals = 8,
   training = FALSE,
-  training_level_db = 10
+  training_level_db = -5
 )
 }
 \arguments{
@@ -113,7 +113,7 @@ language and playback. Its trials are saved separately in a
 \code{FALSE}.}
 
 \item{training_level_db}{Gain (dB) of the soft part relative to its file
-level during training. Default 10.}
+level during training. Default -5.}
 }
 \value{
 A list with \code{summary} (one row per sample), \code{history} (one row per

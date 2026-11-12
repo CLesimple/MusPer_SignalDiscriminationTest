@@ -89,7 +89,7 @@
 #'   `_training.csv` file and never enter the history or summary. Default
 #'   `FALSE`.
 #' @param training_level_db Gain (dB) of the soft part relative to its file
-#'   level during training. Default 10.
+#'   level during training. Default -5.
 #'
 #' @return A list with `summary` (one row per sample), `history` (one row per
 #'   trial), `files` (paths to the two written CSVs) and `training` (the
@@ -122,7 +122,7 @@ run_test <- function(subject_id, condition, samples = NULL,
                      gap_ms = 0, interleave = TRUE, language = "en",
                      adaptive_stop = FALSE, stop_sd = 2, min_trials = 20,
                      stop_reversals = 8, training = FALSE,
-                     training_level_db = 10) {
+                     training_level_db = -5) {
   engine <- match.arg(engine)
   task <- match.arg(task)
 

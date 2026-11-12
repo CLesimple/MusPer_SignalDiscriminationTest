@@ -9,7 +9,7 @@ run_training(
   condition,
   samples = NULL,
   task = c("recognition", "detection"),
-  level_db = 10,
+  level_db = -5,
   observer = NULL,
   calibration = NULL,
   output_dir = ".",
@@ -31,7 +31,7 @@ run_training(
 \item{task}{\code{"recognition"} (default) or \code{"detection"}.}
 
 \item{level_db}{Training gain in dB of the soft part relative to its file
-level. Default 10.}
+level. Default -5.}
 
 \item{observer}{Optional simulated observer (as for \code{\link[=run_test]{run_test()}}); the
 observer is queried at \code{level_db}.}

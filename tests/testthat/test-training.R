@@ -49,6 +49,14 @@ test_that("training plays the soft part at the training gain and gives feedback"
   expect_equal(nrow(training_results(t)), 4)
 })
 
+test_that("default training gain is -5 dB (soft part clearly softer than loud)", {
+  expect_equal(eval(formals(training_new)$level_db), -5)
+  expect_equal(eval(formals(run_training)$level_db), -5)
+  expect_equal(eval(formals(run_test)$training_level_db), -5)
+  t <- training_new("T1", "c", "sampleA", stimulus_loader = train_loader())
+  expect_equal(training_next(t)$level_db, -5)
+})
+
 test_that("training gain is capped so the soft part cannot clip", {
   t <- training_new("T1", "c", "sampleA", level_db = 30,
                     stimulus_loader = train_loader(peak = 0.5))
