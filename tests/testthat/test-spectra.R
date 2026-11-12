@@ -47,8 +47,27 @@ test_that("a level offset in the noise shows up in the summary", {
   root <- make_spec_samples(noise_gain_db = 6)
   res <- plot_stimulus_spectra(samples_dir = root, output_dir = tempfile(),
                                nfft = 4096)
-  expect_equal(res$summary$noise_minus_soft_db, 6, tolerance = 0.05)
-  expect_gt(res$summary$max_abs_dev_db, 5)
+  s <- res$summary
+  expect_equal(s$first10_noise_minus_soft_db, 6, tolerance = 0.1)
+  expect_equal(s$last100_noise_minus_soft_db, 6, tolerance = 0.1)
+  expect_true(is.finite(s$env_cor_ex_edges))
+  expect_lt(s$first_sample_noise, 1e-3)
+  expect_lt(s$last_sample_soft, 0.01)
+  expect_equal(s$noise_minus_soft_db, 6, tolerance = 0.05)
+  expect_gt(s$max_abs_dev_db, 5)
+})
+
+test_that("onset difference between noise and soft is reported", {
+  root <- make_spec_samples()
+  p <- file.path(root, "sX", "sX_noise.wav")
+  w <- tuneR::readWave(p)
+  x <- w@left / 32767
+  x[1:441] <- x[1:441] * 4   # +12 dB in the first 10 ms
+  write_mono(p, x)
+  s <- plot_stimulus_spectra(samples_dir = root, output_dir = tempfile(),
+                             nfft = 4096)$summary
+  expect_equal(s$first10_noise_minus_soft_db, 12, tolerance = 0.2)
+  expect_equal(s$last10_noise_minus_soft_db, 0, tolerance = 0.1)
 })
 
 test_that("a missing noise file is an error", {

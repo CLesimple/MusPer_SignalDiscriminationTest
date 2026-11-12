@@ -43,7 +43,12 @@ The summary columns are \code{sample}; \code{rms_loud_dbfs}, \code{rms_soft_dbfs
 \code{inrange_mean_abs_dev_db}, \code{inrange_max_abs_dev_db} (bands within the
 64 Hz - 10 kHz vocoder range); \code{shape_mean_abs_dev_db} (in range, after
 removing the overall level difference, i.e. the spectral \emph{shape} match);
-and \code{env_cor} (correlation of the dB envelopes of soft and noise).
+and \code{env_cor} (correlation of the dB envelopes of soft and noise);
+\code{env_cor_ex_edges} (the same, excluding the first and last 100 ms);
+\code{first10_/last10_/first100_/last100_noise_minus_soft_db} (RMS level
+difference noise minus soft in the first/last 10 ms and 100 ms, which
+shows onset/offset cues); and \verb{first_sample_*} / \verb{last_sample_*} (absolute
+amplitude of the first and last sample, full scale = 1).
 }
 \description{
 Documents the stimuli: for every sample \verb{<id>} the files \verb{<id>_loud.wav},
