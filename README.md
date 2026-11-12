@@ -177,6 +177,20 @@ shares the music's **long-term spectrum and temporal envelope**, leaving
 3. **Noise carrier substitution** — band-limited noise in each band is multiplied
    by that band's envelope.
 4. **Resynthesis** sums the bands into the final matched-noise signal.
+5. **Onset/offset (edge) matching** (`edge_match = TRUE`, `edge_ms = 150`,
+   default on, applied to every sample). The FFT-domain filters are zero-phase
+   and circular, so the plain vocoder smears band energy slightly before an
+   onset and after an offset; for a soft file that fades in from digital
+   silence, the noise would start earlier/louder and give a non-fine-structure
+   cue. In the first and last 150 ms the noise is therefore rescaled so that
+   its short-time power (5 ms Hann window) follows the soft file's. The gain
+   is held for the first half of the edge region and then crossfaded to unity
+   with a raised cosine (in dB), limited to -60 / +15 dB; a 2 ms raised-cosine
+   fade makes the first and last sample exactly zero (no click). The body
+   (everything beyond the edge regions) is bit-identical to the plain vocoder
+   output for the same seed, so regenerating with `seed = 1` changes the noise
+   files **only at their edges**. Use `edge_match = FALSE` for the plain
+   vocoder.
 
 The **music carrier is kept original** (original music vs. noise-vocoded noise)
 rather than vocoding both sides, to **preserve ecological validity** — true music
@@ -412,7 +426,13 @@ difference; (4) temporal envelope (10 ms RMS frames). The shaded area is the
 (RMS and peak dBFS per file, `loud_minus_soft_db`, `noise_minus_soft_db`,
 mean/max absolute 1/3-octave deviation overall and within 64 Hz-10 kHz,
 `shape_mean_abs_dev_db` = deviation after removing the overall level
-offset, and `env_cor` = correlation of the dB envelopes). Differences outside
+offset, and `env_cor` = correlation of the dB envelopes). The summary also
+reports onset/offset matching: `env_cor_ex_edges` (envelope correlation
+without the first/last 100 ms), `first10_`/`last10_`/`first100_`/`last100_`
+`noise_minus_soft_db` (RMS level difference in the first/last 10 ms and
+100 ms) and the absolute amplitude of the first and last sample of soft and
+noise (`first_sample_*`, `last_sample_*`; should be ~0 to avoid clicks).
+Differences outside
 64 Hz-10 kHz are expected because the vocoder only covers that range.
 
 The committed figures in `docs/stimulus_spectra/` were produced with the

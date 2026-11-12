@@ -33,6 +33,11 @@ casually: each seed gives a different noise realisation, i.e. different
 stimuli, so thresholds would no longer be comparable with earlier data.
 The default vocoder range is 64 Hz - 10 kHz (16 bands); noise files generated
 with the older 64 Hz - 8 kHz default differ above 8 kHz.
+By default the noise onset/offset is also matched to the soft file's (first and
+last 150 ms, `edge_match = TRUE`, `edge_ms = 150`) and the first/last sample is
+exactly zero; only the edges differ from the plain vocoder output, the body is
+unchanged for the same seed. Noise files generated before this step (plain
+vocoder) can have a louder onset/offset than the soft file (notably sample A).
 
 ## Calibration
 
