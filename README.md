@@ -263,7 +263,11 @@ enough" in the app) each sample's track **stops early** once its estimate is
 precise enough, with `n_trials` acting as the maximum:
 
 - **QUEST+**: the posterior SD of the threshold is `<= stop_sd` dB (default 2)
-  after at least `min_trials` trials (default 20).
+  after at least `min_trials` trials. The default `min_trials` depends on the
+  task: **30 for recognition, 40 for detection** (see
+  `musper_default_min_trials()`), each capped at `n_trials` (default 40). So
+  with the defaults, detection always runs the full 40 trials and the
+  false-alarm correction has about 8 catch trials.
 - **Levitt**: at least `stop_reversals` reversals (default 8; the first two are
   discarded by the estimate) after at least `min_trials` trials.
 
@@ -280,6 +284,10 @@ than `stop_sd`.
 Guidance: roughly 20-30 trials per threshold are enough with fixed slope and
 lapse; use more if the slope is estimated. In detection, catch trials add
 trials without informing the track, so plan extra trials.
+
+The QUEST+ engine was validated against a reference implementation on
+simulated observers (including lapse, slope-grid and stopping-rule
+sensitivity): see [docs/QUESTplus_validation.md](docs/QUESTplus_validation.md).
 
 ### Samples and statistical treatment
 

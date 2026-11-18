@@ -25,7 +25,7 @@ run_test(
   language = "en",
   adaptive_stop = FALSE,
   stop_sd = 2,
-  min_trials = 20,
+  min_trials = NULL,
   stop_reversals = 8,
   training = FALSE,
   training_level_db = -5
@@ -100,7 +100,9 @@ and the trials used are written to the summary file.}
 \item{stop_sd}{Target posterior SD in dB (QUEST+). Defaults to 2.}
 
 \item{min_trials}{Minimum number of trials per sample (including catch
-trials) before the criterion is checked. Defaults to 20.}
+trials) before the criterion is checked. Default \code{NULL}: task-dependent,
+30 for recognition and 40 for detection (capped at \code{n_trials}); see
+\code{\link[=musper_default_min_trials]{musper_default_min_trials()}}.}
 
 \item{stop_reversals}{Reversals needed by the Levitt staircase. Defaults to
 8 (the first 2 reversals, at the coarse step size, are discarded by the

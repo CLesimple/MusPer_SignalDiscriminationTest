@@ -79,7 +79,9 @@
 #'   and the trials used are written to the summary file.
 #' @param stop_sd Target posterior SD in dB (QUEST+). Defaults to 2.
 #' @param min_trials Minimum number of trials per sample (including catch
-#'   trials) before the criterion is checked. Defaults to 20.
+#'   trials) before the criterion is checked. Default `NULL`: task-dependent,
+#'   30 for recognition and 40 for detection (capped at `n_trials`); see
+#'   [musper_default_min_trials()].
 #' @param stop_reversals Reversals needed by the Levitt staircase. Defaults to
 #'   8 (the first 2 reversals, at the coarse step size, are discarded by the
 #'   threshold estimate).
@@ -120,7 +122,7 @@ run_test <- function(subject_id, condition, samples = NULL,
                      task = c("recognition", "detection"),
                      catch_rate = 0.2, playback = NULL, responder = NULL,
                      gap_ms = 0, interleave = TRUE, language = "en",
-                     adaptive_stop = FALSE, stop_sd = 2, min_trials = 20,
+                     adaptive_stop = FALSE,                      stop_sd = 2, min_trials = NULL,
                      stop_reversals = 8, training = FALSE,
                      training_level_db = -5) {
   engine <- match.arg(engine)

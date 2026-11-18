@@ -71,6 +71,22 @@ build_trial_signal <- function(loud, soft, level_db, gap_ms = 0, sr) {
   c(loud, gap, soft * db_to_gain(level_db))
 }
 
+#' Default minimum number of trials before adaptive stopping
+#'
+#' With `adaptive_stop = TRUE` a sample may stop only after this many trials.
+#' Recognition: 30. Detection: 40, i.e. with the default `n_trials = 40` the
+#' detection run is effectively fixed-length, because stopping at 20 trials
+#' leaves too few catch trials for a reliable false-alarm correction (see
+#' `docs/QUESTplus_validation.md`).
+#'
+#' @param task `"recognition"` or `"detection"`.
+#' @return A single number of trials.
+#' @export
+musper_default_min_trials <- function(task = c("recognition", "detection")) {
+  task <- match.arg(task)
+  if (identical(task, "detection")) 40 else 30
+}
+
 .plan_trial_types <- function(task, n_trials, catch_rate, labels,
                               blocked = FALSE) {
   if (identical(task, "recognition")) {
@@ -127,7 +143,10 @@ build_trial_signal <- function(loud, soft, level_db, gap_ms = 0, sr) {
 #'   In detection, catch trials count towards the trial total.
 #' @param stop_sd Target posterior SD in dB (QUEST+). Default 2.
 #' @param min_trials Minimum trials per sample (including catch trials)
-#'   before the stopping criterion is checked. Default 20.
+#'   before the stopping criterion is checked. Default `NULL`: task-dependent,
+#'   30 for recognition and 40 for detection (so the false-alarm correction
+#'   always has about 8 catch trials), each capped at `n_trials`. See
+#'   [musper_default_min_trials()].
 #' @param stop_reversals Reversals required for the Levitt staircase. Default
 #'   8 (the first 2 are discarded by the threshold estimate).
 #' @keywords internal
@@ -140,10 +159,13 @@ session_new <- function(subject_id, condition, samples,
                         labels = c("music", "noise"), gap_ms = 0,
                         interleave = TRUE, language = "en",
                         adaptive_stop = FALSE, stop_sd = 2,
-                        min_trials = 20, stop_reversals = 8) {
+                        min_trials = NULL, stop_reversals = 8) {
   task <- match.arg(task)
   engine <- match.arg(engine)
   language <- .check_language(language)
+  if (is.null(min_trials)) {
+    min_trials <- min(musper_default_min_trials(task), n_trials)
+  }
   if (length(samples) == 0) {
     stop("No samples to test.", call. = FALSE)
   }
