@@ -107,3 +107,32 @@ test_that("session_progress reports adaptive mode", {
   expect_true(pr$adaptive)
   expect_equal(pr$total, 20)
 })
+
+test_that("min_trials defaults depend on the task", {
+  expect_equal(musper_default_min_trials("recognition"), 30)
+  expect_equal(musper_default_min_trials("detection"), 40)
+  rec <- MusPerDiscrimination:::session_new("S", "c", "a", adaptive_stop = TRUE)
+  det <- MusPerDiscrimination:::session_new("S", "c", "a", task = "detection",
+                                            adaptive_stop = TRUE)
+  expect_equal(rec$cfg$min_trials, 30)
+  expect_equal(det$cfg$min_trials, 40)
+  # Capped at n_trials instead of erroring for short runs.
+  short <- MusPerDiscrimination:::session_new("S", "c", "a", n_trials = 25,
+                                              adaptive_stop = TRUE)
+  expect_equal(short$cfg$min_trials, 25)
+  # An explicit value still wins.
+  expect_equal(MusPerDiscrimination:::session_new(
+    "S", "c", "a", adaptive_stop = TRUE, min_trials = 12)$cfg$min_trials, 12)
+})
+
+test_that("default detection run uses all 40 trials with about 8 catch trials", {
+  res <- run_stop(task = "detection", adaptive_stop = TRUE, stop_sd = 100)
+  expect_true(all(res$summary$n_trials == 40))
+  expect_true(all(res$summary$n_catch == 8))
+})
+
+test_that("default recognition run stops no earlier than 30 trials", {
+  res <- run_stop(adaptive_stop = TRUE, stop_sd = 100)
+  expect_true(all(res$summary$n_trials == 30))
+  expect_true(all(res$summary$stop_reason == "criterion"))
+})

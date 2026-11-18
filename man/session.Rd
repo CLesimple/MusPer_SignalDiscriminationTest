@@ -28,7 +28,7 @@ session_new(
   language = "en",
   adaptive_stop = FALSE,
   stop_sd = 2,
-  min_trials = 20,
+  min_trials = NULL,
   stop_reversals = 8
 )
 
@@ -88,7 +88,10 @@ In detection, catch trials count towards the trial total.}
 \item{stop_sd}{Target posterior SD in dB (QUEST+). Default 2.}
 
 \item{min_trials}{Minimum trials per sample (including catch trials)
-before the stopping criterion is checked. Default 20.}
+before the stopping criterion is checked. Default \code{NULL}: task-dependent,
+30 for recognition and 40 for detection (so the false-alarm correction
+always has about 8 catch trials), each capped at \code{n_trials}. See
+\code{\link[=musper_default_min_trials]{musper_default_min_trials()}}.}
 
 \item{stop_reversals}{Reversals required for the Levitt staircase. Default
 8 (the first 2 are discarded by the threshold estimate).}

@@ -149,7 +149,8 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
           shiny::numericInput("stop_sd", "Target posterior SD (dB)", 2, min = 0.5, max = 10, step = 0.5)),
         shiny::conditionalPanel("input.engine == 'levitt'",
           shiny::numericInput("stop_reversals", "Reversals to stop", 8, min = 4, max = 20)),
-        shiny::numericInput("min_trials", "Minimum trials per sample", 20, min = 5, max = 200)),
+        shiny::numericInput("min_trials", "Minimum trials per sample (default: 30 recognition, 40 detection)",
+                            musper_default_min_trials("recognition"), min = 5, max = 200)),
       shiny::conditionalPanel("input.task == 'detection'",
         shiny::sliderInput("catch_rate", "Catch trials (no soft part)", 0, 0.5, 0.2, step = 0.05)),
       shiny::h3("Playback"),
@@ -223,6 +224,11 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       if (input$prev_subject != "(new)") {
         shiny::updateTextInput(session, "subject", value = input$prev_subject)
       }
+    })
+
+    shiny::observeEvent(input$task, {
+      shiny::updateNumericInput(session, "min_trials",
+                                value = musper_default_min_trials(input$task))
     })
 
     output$runs <- shiny::renderTable(rv$runs)
@@ -327,7 +333,7 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
         language = if (is.null(input$language)) language else input$language,
         adaptive_stop = adaptive,
         stop_sd = if (is.null(input$stop_sd)) 2 else input$stop_sd,
-        min_trials = if (is.null(input$min_trials)) 20 else input$min_trials,
+        min_trials = if (is.null(input$min_trials)) NULL else input$min_trials,
         stop_reversals = if (is.null(input$stop_reversals)) 8 else input$stop_reversals,
         playback = make_playback(),
         stimulus_loader = .default_stimulus_loader(samples_dir))
