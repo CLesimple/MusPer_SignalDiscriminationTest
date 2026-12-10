@@ -92,7 +92,59 @@ body { background:#f4f6f8; font-size:22px; }
 .fb { text-align:center; font-size:48px; margin-top:60px; }
 .fb-text { text-align:center; font-size:36px; color:#444; margin:24px 0; }
 .card.intro { font-size:30px; }
+.key-hint { display:block; font-size:22px; font-weight:normal; opacity:.6; margin-top:6px; }
 "
+
+# Keyboard shortcuts: "a" presses the left and "l" the right response button
+# (by on-screen position, so they follow the layout). Only visible response
+# buttons (class `resp-btn`) are targeted, so the keys do nothing during
+# playback, on the setup screen or while a dialog is open.
+.shortcut_keys <- c(left = "a", right = "l")
+
+.response_buttons <- function(ids, txt, cls, keys = .shortcut_keys) {
+  btn <- function(id, label, colour, key) {
+    shiny::actionButton(
+      id, shiny::tagList(label, shiny::span(class = "key-hint", toupper(key))),
+      class = paste(cls, "resp-btn", colour))
+  }
+  shiny::fluidRow(
+    shiny::column(6, btn(ids[1], txt[1], "btn-success", keys[["left"]])),
+    shiny::column(6, btn(ids[2], txt[2], "btn-danger", keys[["right"]])))
+}
+
+.shortcut_js <- function(keys = .shortcut_keys) {
+  sprintf("
+(function() {
+  var keys = {left: '%s', right: '%s'};
+  document.addEventListener('keydown', function(e) {
+    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    if (e.defaultPrevented || typeof e.key !== 'string') return;
+    var k = e.key.toLowerCase();
+    if (k !== keys.left && k !== keys.right) return;
+    var t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (document.body.classList.contains('modal-open')) return;
+    var btns = Array.prototype.filter.call(
+      document.querySelectorAll('.resp-btn'),
+      function(b) { return b.offsetParent !== null && !b.disabled && !b.dataset.used; });
+    if (btns.length < 2) return;
+    btns.sort(function(a, b) {
+      return a.getBoundingClientRect().left - b.getBoundingClientRect().left;
+    });
+    var btn = (k === keys.left) ? btns[0] : btns[btns.length - 1];
+    e.preventDefault();
+    btn.click();
+  });
+  document.addEventListener('click', function(e) {
+    var b = e.target.closest ? e.target.closest('.resp-btn') : null;
+    if (!b) return;
+    if (b.dataset.used) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+    Array.prototype.forEach.call(document.querySelectorAll('.resp-btn'),
+      function(x) { x.dataset.used = '1'; });
+  }, true);
+})();
+", keys[["left"]], keys[["right"]])
+}
 
 build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
                       python = NULL, language = "en") {
@@ -117,6 +169,7 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
   ui <- shiny::fluidPage(
     shiny::tags$head(
       shiny::tags$style(.app_css),
+      shiny::tags$script(shiny::HTML(.shortcut_js())),
       shiny::tags$meta(name = "viewport",
                        content = "width=device-width, initial-scale=1")
     ),
@@ -496,9 +549,7 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       } else if (ph == "respond") {
         txt <- response_button_text(t$cfg$task, lang)
         cls <- if (t$cfg$task == "detection") "big-btn long" else "big-btn"
-        shiny::fluidRow(
-          shiny::column(6, shiny::actionButton("tresp_a", txt[1], class = paste(cls, "btn-success"))),
-          shiny::column(6, shiny::actionButton("tresp_b", txt[2], class = paste(cls, "btn-danger"))))
+        .response_buttons(c("tresp_a", "tresp_b"), txt, cls)
       } else if (ph == "feedback") {
         fb <- rv$tfb
         shiny::tagList(
@@ -552,9 +603,7 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       } else if (rv$phase == "respond") {
         txt <- response_button_text(s$cfg$task, lang)
         cls <- if (s$cfg$task == "detection") "big-btn long" else "big-btn"
-        shiny::fluidRow(
-          shiny::column(6, shiny::actionButton("resp_a", txt[1], class = paste(cls, "btn-success"))),
-          shiny::column(6, shiny::actionButton("resp_b", txt[2], class = paste(cls, "btn-danger"))))
+        .response_buttons(c("resp_a", "resp_b"), txt, cls)
       } else {
         shiny::div(class = "listen", musper_text("listen", lang))
       }

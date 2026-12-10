@@ -60,3 +60,31 @@ test_that("shiny app object can be built", {
     tempfile(), tempfile(), samples_dir = tempfile(), python = "nonexistent"))
   expect_s3_class(app, "shiny.appobj")
 })
+
+test_that("answer buttons carry shortcut hints and are tagged for the key handler", {
+  skip_if_not_installed("shiny")
+  for (task in c("recognition", "detection")) {
+    for (lang in c("en", "de")) {
+      txt <- response_button_text(task, lang)
+      html <- as.character(MusPerDiscrimination:::.response_buttons(
+        c("resp_a", "resp_b"), txt, "big-btn"))
+      expect_true(regexpr("id=\"resp_a\"", html) < regexpr("id=\"resp_b\"", html))
+      expect_equal(lengths(regmatches(html, gregexpr("resp-btn", html))), 2)
+      expect_match(html, "(?s)btn-success.*?>A<", perl = TRUE)
+      expect_match(html, "(?s)btn-danger.*?>L<", perl = TRUE)
+    }
+  }
+  # Training buttons use the same helper and the same hints.
+  html <- as.character(MusPerDiscrimination:::.response_buttons(
+    c("tresp_a", "tresp_b"), c("x", "y"), "big-btn"))
+  expect_match(html, "tresp_a")
+  expect_match(html, "key-hint")
+})
+
+test_that("shortcut script is part of the app and uses a and l", {
+  js <- MusPerDiscrimination:::.shortcut_js()
+  expect_match(js, "left: 'a'", fixed = TRUE)
+  expect_match(js, "right: 'l'", fixed = TRUE)
+  expect_match(js, "e.repeat", fixed = TRUE)
+  expect_match(js, "modal-open", fixed = TRUE)
+})
