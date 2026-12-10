@@ -346,6 +346,14 @@ logs instead of playing.
 Programmatic use: `run_test(..., task = "detection", calibration = load_calibration(), playback = new_playback("asio", device = "ASIO Fireface", channel = 1), responder = console_responder)`.
 `playback_self_check()` verifies sample rate, channel routing and clipping.
 
+**Keyboard shortcuts.** During a test trial and during training, press **A** for
+the left answer button (green: *Music* / *Heard*) and **L** for the right one
+(red: *Noise* / *Not heard*); a small "A" / "L" hint is shown on the buttons.
+The keys follow the on-screen button positions, are case-insensitive, and are
+only active while the answer buttons are shown (not during playback, on the
+setup screen, in a dialog or while typing in a text/number field). Key repeat
+and Ctrl/Alt/Shift combinations are ignored and one trial accepts one answer.
+
 ### Training (practice run)
 
 A short practice run to get participants used to the sounds and the task; run
