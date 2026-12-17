@@ -1,8 +1,29 @@
-test_that("combined defaults are 10 detection / 30 recognition trials", {
-  expect_equal(formals(run_test_combined)$n_detection, 10)
-  expect_equal(formals(run_test_combined)$n_recognition, 30)
-  expect_equal(formals(run_test_combined)$catch_rate, 0.2)
-  expect_equal(musper_combined_defaults()$n_detection, 10)
+test_that("combined defaults are 15 detection / 25 recognition, no catch trials", {
+  expect_equal(formals(run_test_combined)$n_detection, 15)
+  expect_equal(formals(run_test_combined)$n_recognition, 25)
+  expect_equal(formals(run_test_combined)$catch_rate, 0)
+  expect_equal(formals(run_test_combined)$detection_guess, 0.05)
+  expect_equal(formals(run_test_combined)$release_k, 13)
+  expect_equal(formals(run_test_combined)$release_n, 15)
+  expect_true(formals(run_test_combined)$use_floor)
+  def <- musper_combined_defaults()
+  expect_equal(def$n_detection, 15)
+  expect_equal(def$samples, c("sampleA", "sampleB", "sampleC"))
+})
+
+test_that("default combined samples are A-C; D stays selectable", {
+  expect_equal(.combined_default_samples(paste0("sample", LETTERS[1:4])),
+               c("sampleA", "sampleB", "sampleC"))
+  expect_equal(.combined_default_samples(c("x", "y")), c("x", "y"))
+  d <- withr::local_tempdir()
+  ids <- paste0("sample", LETTERS[1:4])
+  for (i in ids) dir.create(file.path(d, i))
+  res <- run_test_combined(
+    "S", "c", extdata_dir = d, stimulus_loader = function(id, type) NULL,
+    observer = list(detection = simulate_detection_observer(-28, seed = 1),
+                    recognition = simulate_observer(-24)),
+    n_detection = 6, n_recognition = 6, output_dir = d)
+  expect_setequal(res$detection$summary$sample, ids[1:3])
 })
 
 test_that("combined run gives linked detection and recognition files", {
@@ -14,11 +35,16 @@ test_that("combined run gives linked detection and recognition files", {
       detection = simulate_detection_observer(-28, seed = 1),
       recognition = simulate_observer(-24)),
     output_dir = d)
-  expect_equal(nrow(res$detection$history), 2 * 10)
-  expect_equal(nrow(res$recognition$history), 2 * 30)
+  expect_equal(nrow(res$detection$history), 2 * 15)
+  expect_equal(nrow(res$recognition$history), 2 * 25)
   expect_true(all(res$detection$summary$task == "detection"))
   expect_true(all(res$recognition$summary$task == "recognition"))
-  expect_equal(sum(res$detection$history$catch), 2 * 2)
+  # no catch trials: guess is fixed, false-alarm rate not measured
+  expect_equal(sum(res$detection$history$catch), 0)
+  expect_equal(res$detection$summary$n_catch, c(0, 0))
+  expect_true(all(is.na(res$detection$summary$fa_rate)))
+  expect_equal(res$detection$summary$guess_used, c(0.05, 0.05))
+  expect_true(all(is.finite(res$detection$summary$l80_db)))
   # run linkage and prior columns
   expect_equal(unique(res$detection$summary$run_id), res$run_id)
   expect_equal(unique(res$recognition$history$run_id), res$run_id)

@@ -8,6 +8,13 @@ contains the short usage description.
 Scripts: `docs/validation/combined_sim.R` (simulation) and
 `docs/validation/combined_ana.R` (summaries).
 
+> **Update:** the shipped defaults are now **15 detection items, no catch
+> trials (fixed guess 0.05) and 25 recognition items per sample, samples A-C**,
+> plus a recognition floor at the 80 %-heard level with a 13/15 release rule:
+> see [floor_release.md](floor_release.md). The 10/30/0.2 numbers and
+> simulations below are the original design study and are kept for reference
+> (catch-trial handling, prior); they describe the earlier defaults.
+
 ## Why
 
 The recognition test (music vs. noise) is the main outcome. A QUEST+ run starts
@@ -23,8 +30,8 @@ threshold.
 
 * **Mode** (app, *Test mode*): *Detection, then recognition with prior from
   detection* (default) or *Single task* (unchanged behaviour of `run_test()`).
-* **Trial numbers**: fixed, defaults 10 detection trials (catch rate 0.2) and
-  30 recognition trials per sample. QUEST+ only; adaptive stopping is not
+* **Trial numbers**: fixed, defaults (updated, see the note above) 15 detection
+  trials (no catch trials) and 25 recognition trials per sample. QUEST+ only; adaptive stopping is not
   available in this mode.
 * **Order**: all samples are interleaved within the detection part, then a
   transition screen with the recognition instruction, then all samples

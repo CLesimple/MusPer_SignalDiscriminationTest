@@ -1,31 +1,59 @@
-#' Combined test: detection first, then recognition with a prior
+#' Combined test: detection first, then recognition with a prior and a floor
 #'
-#' Runs the **detection** task (with catch trials) first and then the
-#' **recognition** (music vs noise) task for the same samples. For every
-#' sample, the detection threshold is turned into a weakly informative prior
-#' for the recognition threshold (see [musper_recognition_prior()]), so that
-#' the recognition trials start near the region where the listener can hear the
-#' soft part at all. The two parts are separate sessions (QUEST+ engine,
-#' fixed trial numbers, interleaved samples as in the single-task mode) and
-#' write separate `*_history.csv` / `*_summary.csv` files in the usual format.
+#' Runs the **detection** task first and then the **recognition** (music vs
+#' noise) task for the same samples. Design (see `docs/floor_release.md`):
+#' by default 15 detection trials and 25 recognition trials per sample, with
+#' **no catch trials** in the detection part (the listener is instructed to
+#' answer "silence" when unsure; the false-alarm rate is therefore not
+#' measured, a fixed guess rate `detection_guess` is used instead and
+#' reported as `guess_used`). Only samples A-C are used by default.
+#'
+#' For every sample the detection result is used twice in the recognition
+#' part:
+#' \itemize{
+#'   \item a weakly informative **prior** on the recognition threshold (see
+#'     [musper_recognition_prior()]);
+#'   \item a **floor**: the recognition levels presented are restricted to
+#'     `>=` the level where the soft part is heard 80 % of the time (see
+#'     [musper_recognition_floor()]), because below it most trials are
+#'     uninformative. **Release rule:** if the listener answers at least
+#'     `release_k` (13) of the first `release_n` (15) recognition items of a
+#'     sample correctly (chance probability of that by guessing: 0.4 %), the
+#'     floor of that sample is lowered to the 50 %-heard level for its
+#'     remaining items. It is evaluated once, after exactly `release_n`
+#'     items, on all of the sample's first `release_n` items (all of which
+#'     were presented at or above the floor).
+#' }
+#' The two parts are separate sessions (QUEST+ engine, fixed trial numbers,
+#' interleaved samples as in the single-task mode) and write separate
+#' `*_history.csv` / `*_summary.csv` files in the usual format.
 #'
 #' Extra columns identify the link between the two parts: `run_id` (shared by
 #' both parts, `<subject>_<condition>_<timestamp>`) and `mode`
-#' (`"detect_then_recognize"`). The recognition summary additionally has
+#' (`"detect_then_recognize"`). The detection summary additionally has
+#' `l80_db`, the 80 %-heard level. The recognition summary has
 #' `prior_used`, `prior_centre_db`, `prior_sd_db`, `prior_offset_db`,
-#' `prior_source_threshold_db` and `prior_reason`. The recognition threshold
-#' and credible interval in the summary are **posterior** values (prior and
-#' data combined).
+#' `prior_source_threshold_db`, `prior_reason` and the floor flags
+#' `floor_db` (initial floor, `NA` if none), `floor_applied`,
+#' `floor_reason`, `floor_released`, `floor_release_trial`,
+#' `floor_release_correct`, `floor_lowered_db`, `floor_final_db`,
+#' `floor_hit` (threshold estimate within 1 dB of the final floor: the
+#' estimate is then censored, the true threshold may be lower), `floor_l80_db`
+#' and `floor_margin_db`; the recognition history has `floor_db`, the floor in
+#' force at each trial. The recognition threshold and credible interval in the
+#' summary are **posterior** values (prior and data combined).
 #'
 #' Files are named `<subject>_<condition>_<timestamp>_detection_*.csv` and
 #' `..._recognition_*.csv`.
 #'
 #' @inheritParams run_test
+#' @param samples Sample IDs. Default `NULL`: `sampleA`-`sampleC` (sample D
+#'   is available but not part of the default selection).
 #' @param n_detection Trials per sample in the detection part, including catch
-#'   trials. Default 10.
-#' @param n_recognition Trials per sample in the recognition part. Default 30.
+#'   trials. Default 15.
+#' @param n_recognition Trials per sample in the recognition part. Default 25.
 #' @param catch_rate Fraction of the detection trials without soft part.
-#'   Default 0.2.
+#'   Default 0 (no catch trials).
 #' @param observer Optional list `list(detection = ..., recognition = ...)` of
 #'   simulated observers ([simulate_detection_observer()],
 #'   [simulate_observer()]).
@@ -34,14 +62,20 @@
 #' @param prior_offset,prior_sd,max_detection_sd See
 #'   [musper_recognition_prior()].
 #' @param fa_prior Pseudo-counts `c(a, b)` for the false-alarm smoothing of
-#'   the detection guess rate, `(n_fa + a) / (n_catch + a + b)`. Default
-#'   `c(0.5, 9.5)` (shrinks towards 5 %), chosen for the short detection part
-#'   with only about 2 catch trials; the single-task detection test uses
-#'   `c(0.5, 0.5)`. See `docs/combined_mode.md`.
+#'   the detection guess rate, `(n_fa + a) / (n_catch + a + b)`; only used if
+#'   `catch_rate > 0`. Default `c(0.5, 9.5)` (shrinks towards 5 %); the
+#'   single-task detection test uses `c(0.5, 0.5)`. See `docs/combined_mode.md`.
+#' @param detection_guess Fixed guess (false-alarm) rate of the detection
+#'   function, used by the engine and reported as `guess_used` when there are
+#'   no catch trials. Default 0.05.
+#' @param use_floor If `FALSE`, no floor (prior only). Default `TRUE`.
+#' @param floor_margin dB added to the 80 %-heard level. Default 0.
+#' @param release_k,release_n Release rule, see above. `release_k = NULL`
+#'   disables the release (the floor then stays for the whole run).
 #' @param training If `TRUE`, run the combined [run_training()] first
 #'   (detection examples, then recognition examples).
 #' @return A list with `detection` and `recognition` (each with `summary`,
-#'   `history`, `files`), `priors`, `run_id` and `training`.
+#'   `history`, `files`), `priors`, `floors`, `run_id` and `training`.
 #' @examples
 #' res <- run_test_combined(
 #'   "S01", "progA", samples = c("a", "b"),
@@ -49,16 +83,20 @@
 #'     detection = simulate_detection_observer(true_threshold = -28),
 #'     recognition = simulate_observer(true_threshold = -24)),
 #'   output_dir = tempdir())
-#' res$recognition$summary[, c("sample", "threshold_db", "prior_centre_db")]
-#' @seealso [musper_recognition_prior()], [run_test()], [run_app()]
+#' res$recognition$summary[, c("sample", "threshold_db", "floor_db",
+#'                             "floor_released")]
+#' @seealso [musper_recognition_prior()], [musper_recognition_floor()],
+#'   [run_test()], [run_app()]
 #' @export
 run_test_combined <- function(subject_id, condition, samples = NULL,
                               observer = NULL, calibration = NULL,
-                              output_dir = ".", n_detection = 10,
-                              n_recognition = 30, catch_rate = 0.2,
+                              output_dir = ".", n_detection = 15,
+                              n_recognition = 25, catch_rate = 0,
                               use_prior = TRUE, prior_offset = 4,
                               prior_sd = 8, max_detection_sd = 6,
-                              fa_prior = c(0.5, 9.5),
+                              fa_prior = c(0.5, 9.5), detection_guess = 0.05,
+                              use_floor = TRUE, floor_margin = 0,
+                              release_k = 13, release_n = 15,
                               extdata_dir = NULL, stimulus_loader = NULL,
                               playback = NULL, responder = NULL, gap_ms = 0,
                               interleave = TRUE, language = "en",
@@ -68,7 +106,8 @@ run_test_combined <- function(subject_id, condition, samples = NULL,
                                package = "MusPerDiscrimination")
   }
   if (is.null(samples) && nzchar(extdata_dir) && dir.exists(extdata_dir)) {
-    samples <- list.dirs(extdata_dir, full.names = FALSE, recursive = FALSE)
+    samples <- .combined_default_samples(
+      list.dirs(extdata_dir, full.names = FALSE, recursive = FALSE))
   }
   if (length(samples) == 0) {
     stop("No samples to test. Provide `samples` or a valid `extdata_dir`.",
@@ -100,7 +139,10 @@ run_test_combined <- function(subject_id, condition, samples = NULL,
     stimulus_loader = stimulus_loader, gap_ms = gap_ms,
     interleave = interleave, language = language, use_prior = use_prior,
     prior_offset = prior_offset, prior_sd = prior_sd,
-    max_detection_sd = max_detection_sd, fa_prior = fa_prior)
+    max_detection_sd = max_detection_sd, fa_prior = fa_prior,
+    detection_guess = detection_guess, use_floor = use_floor,
+    floor_margin = floor_margin, release_k = release_k,
+    release_n = release_n)
 
   train <- NULL
   if (isTRUE(training)) {
@@ -128,7 +170,8 @@ run_test_combined <- function(subject_id, condition, samples = NULL,
     if (identical(combined_advance(cmb, output_dir), "done")) break
   }
   list(detection = cmb$results$detection, recognition = cmb$results$recognition,
-       priors = cmb$priors, run_id = cmb$run_id, training = train)
+       priors = cmb$priors, floors = cmb$floors, run_id = cmb$run_id,
+       training = train)
 }
 
 #' Recognition prior from the detection threshold
@@ -172,26 +215,143 @@ musper_recognition_prior <- function(detection_summary, offset = 4, sd = 8,
          source_threshold = src, reason = reason)
   }
   d <- detection_summary
-  if (is.null(d) || nrow(d) != 1 || is.na(d$threshold_db)) {
-    return(out(FALSE, "no_detection"))
-  }
-  src <- d$threshold_db
-  n_signal <- d$n_trials - d$n_catch
-  if (n_signal < min_signal_trials) {
-    return(out(FALSE, "too_few_trials", src = src))
-  }
-  det_sd <- d$threshold_sd
-  if (is.na(det_sd) || det_sd > max_detection_sd) {
-    return(out(FALSE, "detection_uncertain", src = src))
-  }
-  if (src <= -80 + 3 || src >= 20 - 3) {
-    return(out(FALSE, "grid_edge", src = src))
+  reason <- .detection_reason(d, max_detection_sd, min_signal_trials)
+  src <- if (is.null(d) || nrow(d) != 1) NA_real_ else d$threshold_db
+  if (reason != "ok") {
+    return(out(FALSE, reason, src = if (reason == "no_detection") NA_real_ else src))
   }
   centre <- src + offset
   if (centre < -60 || centre > 20) {
     return(out(FALSE, "outside_grid", src = src))
   }
-  out(TRUE, "ok", centre = centre, sdv = sqrt(sd^2 + det_sd^2), src = src)
+  out(TRUE, "ok", centre = centre, sdv = sqrt(sd^2 + d$threshold_sd^2),
+      src = src)
+}
+
+# Is the detection result of one sample reliable enough to build a prior or a
+# floor from? "ok" or the reason why not.
+.detection_reason <- function(d, max_detection_sd = 6, min_signal_trials = 5) {
+  if (is.null(d) || nrow(d) != 1 || is.na(d$threshold_db)) {
+    return("no_detection")
+  }
+  if (d$n_trials - d$n_catch < min_signal_trials) return("too_few_trials")
+  if (is.na(d$threshold_sd) || d$threshold_sd > max_detection_sd) {
+    return("detection_uncertain")
+  }
+  if (d$threshold_db <= -80 + 3 || d$threshold_db >= 20 - 3) {
+    return("grid_edge")
+  }
+  "ok"
+}
+
+# Posterior-mean level at which the heard function (the logistic part of the
+# detection function, without guess and lapse) reaches 80 %:
+# threshold + log(4) / slope.
+.heard_l80 <- function(engine) {
+  post <- exp(engine$log_post - max(engine$log_post))
+  post <- post / sum(post)
+  sum(post * (engine$grid$threshold + log(4) / engine$grid$slope))
+}
+
+#' Recognition floor from the detection result
+#'
+#' Lowest level at which the recognition part presents the soft signal of one
+#' sample: the level at which the listener hears it 80 % of the time
+#' (`L80 = threshold + ln(4) / slope`, posterior mean of the detection
+#' function, taken from the detection summary column `l80_db`) plus `margin`,
+#' rounded up to the 1 dB level grid. Below that level most recognition
+#' trials are uninformative because the soft part is not heard (the listener
+#' then guesses). Same reliability rules as [musper_recognition_prior()]; if
+#' the detection result is unreliable there is no floor
+#' (`applied = FALSE`, with the reason).
+#'
+#' `lowered_db` is the level the floor drops to when the release rule fires
+#' (see [run_test_combined()]): the 50 %-heard level, i.e. the detection
+#' threshold, rounded down.
+#'
+#' @inheritParams musper_recognition_prior
+#' @param margin dB added to L80. Default 0.
+#' @return A list: `applied`, `db` (`NA` if none), `reason` (`"ok"` or the
+#'   fallback reason), `l80_db`, `t50_db`, `lowered_db`, `margin`.
+#' @export
+musper_recognition_floor <- function(detection_summary, margin = 0,
+                                     max_detection_sd = 6,
+                                     min_signal_trials = 5) {
+  d <- detection_summary
+  reason <- .detection_reason(d, max_detection_sd, min_signal_trials)
+  if (reason == "ok" && (is.null(d$l80_db) || is.na(d$l80_db))) {
+    reason <- "no_detection"
+  }
+  if (reason != "ok") {
+    return(list(applied = FALSE, db = NA_real_, reason = reason,
+                l80_db = NA_real_, t50_db = NA_real_, lowered_db = NA_real_,
+                margin = margin))
+  }
+  db <- ceiling(d$l80_db + margin)
+  list(applied = TRUE, db = db, reason = "ok", l80_db = d$l80_db,
+       t50_db = d$threshold_db,
+       lowered_db = min(floor(d$threshold_db), db), margin = margin)
+}
+
+#' One-line overview of the floor flags per sample
+#'
+#' Turns the recognition summary of the combined mode into one short text line
+#' per sample (floor applied / released / threshold at the floor), for a
+#' quick overview at the end of a run (also shown in the app).
+#'
+#' @param summary Recognition summary (`run_test_combined()$recognition$summary`).
+#' @return Character vector, one element per row; `character(0)` if the
+#'   summary has no floor columns (single-task mode).
+#' @examples
+#' res <- run_test_combined(
+#'   "S01", "progA", samples = c("a", "b"),
+#'   observer = list(
+#'     detection = simulate_detection_observer(true_threshold = -28),
+#'     recognition = simulate_observer(true_threshold = -24)),
+#'   output_dir = tempdir())
+#' musper_floor_overview(res$recognition$summary)
+#' @export
+musper_floor_overview <- function(summary) {
+  if (is.null(summary) || !"floor_applied" %in% names(summary)) {
+    return(character(0))
+  }
+  vapply(seq_len(nrow(summary)), function(i) {
+    r <- summary[i, ]
+    fl <- if (!isTRUE(r$floor_applied)) {
+      paste0("no floor (", r$floor_reason, ")")
+    } else if (isTRUE(r$floor_released)) {
+      sprintf("floor %g dB released to %g dB after %d items (%d correct)",
+              r$floor_db, r$floor_final_db, r$floor_release_trial,
+              r$floor_release_correct)
+    } else {
+      sprintf("floor %g dB kept%s", r$floor_db,
+              if (is.na(r$floor_release_correct)) "" else
+                sprintf(" (%d correct in the first items)",
+                        r$floor_release_correct))
+    }
+    paste0(r$sample, ": threshold ", sprintf("%.1f", r$threshold_db),
+           " dB; ", fl,
+           if (isTRUE(r$floor_hit)) " - AT FLOOR (censored)" else "")
+  }, character(1))
+}
+
+.floor_columns <- function(tr, threshold) {
+  f <- tr$floor
+  applied <- isTRUE(f$applied)
+  final <- if (applied) tr$floor_now else NA_real_
+  data.frame(
+    floor_db = if (applied) f$db else NA_real_,
+    floor_applied = applied,
+    floor_reason = if (is.null(f)) "none" else f$reason,
+    floor_released = tr$released,
+    floor_release_trial = tr$release_trial,
+    floor_release_correct = tr$release_correct,
+    floor_lowered_db = if (tr$released) tr$floor_now else NA_real_,
+    floor_final_db = final,
+    floor_hit = applied && threshold <= final + 1,
+    floor_l80_db = if (applied) f$l80_db else NA_real_,
+    floor_margin_db = if (applied) f$margin else NA_real_,
+    stringsAsFactors = FALSE)
 }
 
 .prior_columns <- function(p) {
@@ -204,22 +364,44 @@ musper_recognition_prior <- function(detection_summary, offset = 4, sd = 8,
 
 # ---- Combined state machine (used by run_test_combined() and the app) -------
 
-# Defaults of the combined mode (placeholders chosen by the user).
+# Defaults of the combined mode (see docs/floor_release.md).
 musper_combined_defaults <- function() {
-  list(n_detection = 10, n_recognition = 30, catch_rate = 0.2,
-       prior_offset = 4, prior_sd = 8, fa_prior = c(0.5, 9.5))
+  list(n_detection = 15, n_recognition = 25, catch_rate = 0,
+       detection_guess = 0.05, prior_offset = 4, prior_sd = 8,
+       fa_prior = c(0.5, 9.5), use_floor = TRUE, floor_margin = 0,
+       release_k = 13, release_n = 15,
+       samples = c("sampleA", "sampleB", "sampleC"))
 }
 
-combined_new <- function(subject_id, condition, samples, n_detection = 10,
-                         n_recognition = 30, catch_rate = 0.2,
+# Default samples of the combined mode: A-C if present (sample D stays
+# selectable), otherwise all available.
+.combined_default_samples <- function(available) {
+  pick <- intersect(musper_combined_defaults()$samples, available)
+  if (length(pick)) pick else available
+}
+
+combined_new <- function(subject_id, condition, samples, n_detection = 15,
+                         n_recognition = 25, catch_rate = 0,
                          calibration = NULL, playback = NULL,
                          stimulus_loader = NULL, gap_ms = 0,
                          interleave = TRUE, language = "en",
                          use_prior = TRUE, prior_offset = 4, prior_sd = 8,
-                         max_detection_sd = 6, fa_prior = c(0.5, 9.5)) {
+                         max_detection_sd = 6, fa_prior = c(0.5, 9.5),
+                         detection_guess = 0.05, use_floor = TRUE,
+                         floor_margin = 0, release_k = 13, release_n = 15) {
   if (!is.numeric(n_detection) || n_detection < 1 ||
       !is.numeric(n_recognition) || n_recognition < 1) {
     stop("`n_detection` and `n_recognition` must be >= 1.", call. = FALSE)
+  }
+  if (!is.numeric(detection_guess) || length(detection_guess) != 1 ||
+      is.na(detection_guess) || detection_guess <= 0 || detection_guess >= 0.5) {
+    stop("`detection_guess` must be a number in (0, 0.5).", call. = FALSE)
+  }
+  if (!is.null(release_k) &&
+      (!is.numeric(release_k) || !is.numeric(release_n) ||
+       release_n < 1 || release_k < 1 || release_k > release_n)) {
+    stop("`release_k` and `release_n` must satisfy 1 <= k <= n.",
+         call. = FALSE)
   }
   cmb <- new.env(parent = emptyenv())
   stamp <- format(Sys.time(), "%Y%m%d_%H%M%S")
@@ -231,15 +413,20 @@ combined_new <- function(subject_id, condition, samples, n_detection = 10,
     stimulus_loader = stimulus_loader, gap_ms = gap_ms,
     interleave = interleave, language = language, use_prior = use_prior,
     prior_offset = prior_offset, prior_sd = prior_sd,
-    max_detection_sd = max_detection_sd, fa_prior = fa_prior)
+    max_detection_sd = max_detection_sd, fa_prior = fa_prior,
+    detection_guess = detection_guess, use_floor = isTRUE(use_floor),
+    floor_margin = floor_margin,
+    release = if (is.null(release_k)) NULL else
+      list(k = release_k, n = release_n))
   cmb$part <- "detection"
   cmb$results <- list(detection = NULL, recognition = NULL)
   cmb$priors <- NULL
+  cmb$floors <- NULL
   cmb$session <- .combined_session(cmb, "detection")
   cmb
 }
 
-.combined_session <- function(cmb, task, priors = NULL) {
+.combined_session <- function(cmb, task, priors = NULL, floors = NULL) {
   cfg <- cmb$cfg
   session_new(
     cfg$subject_id, cfg$condition, cfg$samples, task = task,
@@ -249,12 +436,14 @@ combined_new <- function(subject_id, condition, samples, n_detection = 10,
     playback = cfg$playback, stimulus_loader = cfg$stimulus_loader,
     gap_ms = cfg$gap_ms, interleave = cfg$interleave, language = cfg$language,
     priors = priors, fa_prior = cfg$fa_prior,
+    detection_guess = if (task == "detection") cfg$detection_guess,
+    floors = floors, release = if (!is.null(floors)) cfg$release,
     run_cols = list(run_id = cmb$run_id, mode = "detect_then_recognize"))
 }
 
 # Call when the active session has no more trials: writes its files and, after
-# the detection part, builds the recognition session with the priors. Returns
-# the new part ("recognition" or "done").
+# the detection part, builds the recognition session with the priors and
+# floors. Returns the new part ("recognition" or "done").
 combined_advance <- function(cmb, output_dir) {
   s <- cmb$session
   task <- s$cfg$task
@@ -278,8 +467,19 @@ combined_advance <- function(cmb, output_dir) {
                              cfg$prior_sd, cfg$max_detection_sd)
   })
   names(priors) <- cfg$samples
+  floors <- lapply(cfg$samples, function(id) {
+    if (!cfg$use_floor) {
+      f <- musper_recognition_floor(NULL)
+      f$reason <- "disabled"
+      return(f)
+    }
+    musper_recognition_floor(det[det$sample == id, ], cfg$floor_margin,
+                             cfg$max_detection_sd)
+  })
+  names(floors) <- cfg$samples
   cmb$priors <- priors
-  cmb$session <- .combined_session(cmb, "recognition", priors)
+  cmb$floors <- floors
+  cmb$session <- .combined_session(cmb, "recognition", priors, floors)
   cmb$part <- "recognition"
   "recognition"
 }

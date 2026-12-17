@@ -191,14 +191,20 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
                             names(musper_languages()), musper_languages()),
                           selected = language),
       shiny::checkboxGroupInput("samples", "Samples", choices = sample_ids,
-                                selected = sample_ids, inline = TRUE),
+                                selected = .combined_default_samples(sample_ids),
+                                inline = TRUE),
       shiny::checkboxInput("interleave",
                            "Interleave samples (mix trials of all samples)", TRUE),
       shiny::conditionalPanel("input.mode == 'combined'",
-        shiny::numericInput("n_detection", "Detection: trials per sample (incl. catch trials)", 10, min = 5, max = 100),
-        shiny::sliderInput("catch_rate_c", "Detection: catch trials (no soft part)", 0.05, 0.5, 0.2, step = 0.05),
-        shiny::numericInput("n_recognition", "Recognition: trials per sample", 30, min = 10, max = 200),
-        shiny::p("Fixed trial numbers (QUEST+, no adaptive stopping). Detection runs first for all samples; its thresholds then set the prior of the recognition part.")),
+        shiny::numericInput("n_detection", "Detection: trials per sample (incl. catch trials)", 15, min = 5, max = 100),
+        shiny::sliderInput("catch_rate_c", "Detection: catch trials (no soft part; 0 = none, guess rate fixed at 5 %)", 0, 0.5, 0, step = 0.05),
+        shiny::numericInput("n_recognition", "Recognition: trials per sample", 25, min = 10, max = 200),
+        shiny::checkboxInput("use_floor",
+          "Floor: present recognition levels only at or above the 80 %-heard level of the detection part", TRUE),
+        shiny::conditionalPanel("input.use_floor",
+          shiny::numericInput("release_k", "Release the floor (to the 50 %-heard level) if at least this many ...", 13, min = 1, max = 100),
+          shiny::numericInput("release_n", "... of the first N recognition items of a sample are correct", 15, min = 1, max = 100)),
+        shiny::p("Fixed trial numbers (QUEST+, no adaptive stopping). Detection runs first for all samples; its thresholds then set the prior and the floor of the recognition part.")),
       shiny::conditionalPanel("input.mode == 'single'",
       shiny::radioButtons("task", "Task", inline = TRUE, choices = c(
         "Recognition (music vs noise)" = "recognition",
@@ -398,10 +404,19 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
             type = "error")
           return()
         }
+        rel_ok <- !isTRUE(input$use_floor) ||
+          (is.numeric(input$release_k) && is.numeric(input$release_n) &&
+             !is.na(input$release_k) && !is.na(input$release_n) &&
+             input$release_k >= 1 && input$release_k <= input$release_n)
+        if (!rel_ok) {
+          shiny::showNotification(
+            "Release rule: k must be between 1 and N.", type = "error")
+          return()
+        }
         if (round(input$n_detection * input$catch_rate_c) < 1) {
           shiny::showNotification(
-            "Warning: no catch trial with these settings; the detection guess rate cannot be estimated.",
-            type = "warning", duration = 10)
+            "No catch trials: the false-alarm rate is not measured; a fixed guess rate of 5 % is used for detection.",
+            type = "message", duration = 8)
         }
       }
       if (!precheck()) return()
@@ -413,6 +428,9 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
           n_detection = input$n_detection,
           n_recognition = input$n_recognition,
           catch_rate = input$catch_rate_c, calibration = rv$cal,
+          use_floor = isTRUE(input$use_floor),
+          release_k = if (isTRUE(input$use_floor)) input$release_k,
+          release_n = if (isTRUE(input$use_floor)) input$release_n else 15,
           playback = make_playback(),
           stimulus_loader = .default_stimulus_loader(samples_dir),
           interleave = isTRUE(input$interleave), language = lang)
@@ -724,6 +742,9 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
           shiny::h4("Detection"), shiny::tableOutput("final_summary_det"),
           shiny::h4("Recognition")),
         shiny::tableOutput("final_summary"),
+        if (length(ov <- musper_floor_overview(rv$summary))) shiny::tagList(
+          shiny::h4("Floor overview"),
+          shiny::tags$ul(lapply(ov, shiny::tags$li))),
         shiny::actionButton("new_test", musper_text("new_test", lang),
                             class = "btn-primary"))
     })
