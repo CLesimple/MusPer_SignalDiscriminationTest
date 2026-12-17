@@ -2,7 +2,7 @@
 % Please edit documentation in R/combined.R
 \name{run_test_combined}
 \alias{run_test_combined}
-\title{Combined test: detection first, then recognition with a prior}
+\title{Combined test: detection first, then recognition with a prior and a floor}
 \usage{
 run_test_combined(
   subject_id,
@@ -11,14 +11,19 @@ run_test_combined(
   observer = NULL,
   calibration = NULL,
   output_dir = ".",
-  n_detection = 10,
-  n_recognition = 30,
-  catch_rate = 0.2,
+  n_detection = 15,
+  n_recognition = 25,
+  catch_rate = 0,
   use_prior = TRUE,
   prior_offset = 4,
   prior_sd = 8,
   max_detection_sd = 6,
   fa_prior = c(0.5, 9.5),
+  detection_guess = 0.05,
+  use_floor = TRUE,
+  floor_margin = 0,
+  release_k = 13,
+  release_n = 15,
   extdata_dir = NULL,
   stimulus_loader = NULL,
   playback = NULL,
@@ -35,9 +40,8 @@ run_test_combined(
 
 \item{condition}{Condition label (used in output filenames).}
 
-\item{samples}{Optional character vector of sample IDs to test. Defaults to
-the sample folders found under \code{extdata_dir} (or the installed
-\code{inst/extdata/samples}). Reduce this to shorten piloting sessions.}
+\item{samples}{Sample IDs. Default \code{NULL}: \code{sampleA}-\code{sampleC} (sample D
+is available but not part of the default selection).}
 
 \item{observer}{Optional list \code{list(detection = ..., recognition = ...)} of
 simulated observers (\code{\link[=simulate_detection_observer]{simulate_detection_observer()}},
@@ -49,12 +53,12 @@ simulated observers (\code{\link[=simulate_detection_observer]{simulate_detectio
 \item{output_dir}{Directory for the output CSV files. Defaults to ".".}
 
 \item{n_detection}{Trials per sample in the detection part, including catch
-trials. Default 10.}
+trials. Default 15.}
 
-\item{n_recognition}{Trials per sample in the recognition part. Default 30.}
+\item{n_recognition}{Trials per sample in the recognition part. Default 25.}
 
 \item{catch_rate}{Fraction of the detection trials without soft part.
-Default 0.2.}
+Default 0 (no catch trials).}
 
 \item{use_prior}{If \code{FALSE} the recognition part uses the flat prior (the
 detection part still runs first). Default \code{TRUE}.}
@@ -63,10 +67,20 @@ detection part still runs first). Default \code{TRUE}.}
 \code{\link[=musper_recognition_prior]{musper_recognition_prior()}}.}
 
 \item{fa_prior}{Pseudo-counts \code{c(a, b)} for the false-alarm smoothing of
-the detection guess rate, \code{(n_fa + a) / (n_catch + a + b)}. Default
-\code{c(0.5, 9.5)} (shrinks towards 5 \%), chosen for the short detection part
-with only about 2 catch trials; the single-task detection test uses
-\code{c(0.5, 0.5)}. See \code{docs/combined_mode.md}.}
+the detection guess rate, \code{(n_fa + a) / (n_catch + a + b)}; only used if
+\code{catch_rate > 0}. Default \code{c(0.5, 9.5)} (shrinks towards 5 \%); the
+single-task detection test uses \code{c(0.5, 0.5)}. See \code{docs/combined_mode.md}.}
+
+\item{detection_guess}{Fixed guess (false-alarm) rate of the detection
+function, used by the engine and reported as \code{guess_used} when there are
+no catch trials. Default 0.05.}
+
+\item{use_floor}{If \code{FALSE}, no floor (prior only). Default \code{TRUE}.}
+
+\item{floor_margin}{dB added to the 80 \%-heard level. Default 0.}
+
+\item{release_k, release_n}{Release rule, see above. \code{release_k = NULL}
+disables the release (the floor then stays for the whole run).}
 
 \item{extdata_dir}{Optional override for the samples directory (used for
 testing with synthetic stimuli).}
@@ -102,26 +116,52 @@ level during training. Default -5.}
 }
 \value{
 A list with \code{detection} and \code{recognition} (each with \code{summary},
-\code{history}, \code{files}), \code{priors}, \code{run_id} and \code{training}.
+\code{history}, \code{files}), \code{priors}, \code{floors}, \code{run_id} and \code{training}.
 }
 \description{
-Runs the \strong{detection} task (with catch trials) first and then the
-\strong{recognition} (music vs noise) task for the same samples. For every
-sample, the detection threshold is turned into a weakly informative prior
-for the recognition threshold (see \code{\link[=musper_recognition_prior]{musper_recognition_prior()}}), so that
-the recognition trials start near the region where the listener can hear the
-soft part at all. The two parts are separate sessions (QUEST+ engine,
-fixed trial numbers, interleaved samples as in the single-task mode) and
-write separate \verb{*_history.csv} / \verb{*_summary.csv} files in the usual format.
+Runs the \strong{detection} task first and then the \strong{recognition} (music vs
+noise) task for the same samples. Design (see \code{docs/floor_release.md}):
+by default 15 detection trials and 25 recognition trials per sample, with
+\strong{no catch trials} in the detection part (the listener is instructed to
+answer "silence" when unsure; the false-alarm rate is therefore not
+measured, a fixed guess rate \code{detection_guess} is used instead and
+reported as \code{guess_used}). Only samples A-C are used by default.
 }
 \details{
+For every sample the detection result is used twice in the recognition
+part:
+\itemize{
+\item a weakly informative \strong{prior} on the recognition threshold (see
+\code{\link[=musper_recognition_prior]{musper_recognition_prior()}});
+\item a \strong{floor}: the recognition levels presented are restricted to
+\code{>=} the level where the soft part is heard 80 \% of the time (see
+\code{\link[=musper_recognition_floor]{musper_recognition_floor()}}), because below it most trials are
+uninformative. \strong{Release rule:} if the listener answers at least
+\code{release_k} (13) of the first \code{release_n} (15) recognition items of a
+sample correctly (chance probability of that by guessing: 0.4 \%), the
+floor of that sample is lowered to the 50 \%-heard level for its
+remaining items. It is evaluated once, after exactly \code{release_n}
+items, on all of the sample's first \code{release_n} items (all of which
+were presented at or above the floor).
+}
+The two parts are separate sessions (QUEST+ engine, fixed trial numbers,
+interleaved samples as in the single-task mode) and write separate
+\verb{*_history.csv} / \verb{*_summary.csv} files in the usual format.
+
 Extra columns identify the link between the two parts: \code{run_id} (shared by
 both parts, \verb{<subject>_<condition>_<timestamp>}) and \code{mode}
-(\code{"detect_then_recognize"}). The recognition summary additionally has
+(\code{"detect_then_recognize"}). The detection summary additionally has
+\code{l80_db}, the 80 \%-heard level. The recognition summary has
 \code{prior_used}, \code{prior_centre_db}, \code{prior_sd_db}, \code{prior_offset_db},
-\code{prior_source_threshold_db} and \code{prior_reason}. The recognition threshold
-and credible interval in the summary are \strong{posterior} values (prior and
-data combined).
+\code{prior_source_threshold_db}, \code{prior_reason} and the floor flags
+\code{floor_db} (initial floor, \code{NA} if none), \code{floor_applied},
+\code{floor_reason}, \code{floor_released}, \code{floor_release_trial},
+\code{floor_release_correct}, \code{floor_lowered_db}, \code{floor_final_db},
+\code{floor_hit} (threshold estimate within 1 dB of the final floor: the
+estimate is then censored, the true threshold may be lower), \code{floor_l80_db}
+and \code{floor_margin_db}; the recognition history has \code{floor_db}, the floor in
+force at each trial. The recognition threshold and credible interval in the
+summary are \strong{posterior} values (prior and data combined).
 
 Files are named \verb{<subject>_<condition>_<timestamp>_detection_*.csv} and
 \code{..._recognition_*.csv}.
@@ -133,8 +173,10 @@ res <- run_test_combined(
     detection = simulate_detection_observer(true_threshold = -28),
     recognition = simulate_observer(true_threshold = -24)),
   output_dir = tempdir())
-res$recognition$summary[, c("sample", "threshold_db", "prior_centre_db")]
+res$recognition$summary[, c("sample", "threshold_db", "floor_db",
+                            "floor_released")]
 }
 \seealso{
-\code{\link[=musper_recognition_prior]{musper_recognition_prior()}}, \code{\link[=run_test]{run_test()}}, \code{\link[=run_app]{run_app()}}
+\code{\link[=musper_recognition_prior]{musper_recognition_prior()}}, \code{\link[=musper_recognition_floor]{musper_recognition_floor()}},
+\code{\link[=run_test]{run_test()}}, \code{\link[=run_app]{run_app()}}
 }

@@ -158,6 +158,17 @@ musper_default_min_trials <- function(task = c("recognition", "detection")) {
 #'   smooth the detection false-alarm rate into the guess rate:
 #'   `(n_fa + a) / (n_catch + a + b)`. Default `c(0.5, 0.5)` (the classic
 #'   `(n_fa + 0.5) / (n_catch + 1)`).
+#' @param detection_guess Fixed guess (false-alarm) rate of the detection
+#'   task. Default `NULL`: 0.05 inside the engine and, without catch trials,
+#'   `guess_used = NA` in the summary (single-task behaviour). If a number,
+#'   it is used by the engine and reported as `guess_used` when there are no
+#'   catch trials (combined mode).
+#' @param floors Optional named list (by sample ID) of recognition floors
+#'   from [musper_recognition_floor()]; QUEST+ recognition only. Presented
+#'   levels are restricted to `>= floor`. Adds the `floor_*` columns.
+#' @param release `list(k, n)` or `NULL`. With floors: if at least `k` of the
+#'   first `n` recognition items of a sample are correct, its floor is lowered
+#'   to the floor's `lowered_db` for the remaining items (evaluated once).
 #' @keywords internal
 session_new <- function(subject_id, condition, samples,
                         task = c("recognition", "detection"),
@@ -170,10 +181,21 @@ session_new <- function(subject_id, condition, samples,
                         adaptive_stop = FALSE, stop_sd = 2,
                         min_trials = NULL, stop_reversals = 8,
                         priors = NULL, run_cols = NULL,
-                        fa_prior = c(0.5, 0.5)) {
+                        fa_prior = c(0.5, 0.5), detection_guess = NULL,
+                        floors = NULL, release = NULL) {
   task <- match.arg(task)
   engine <- match.arg(engine)
   language <- .check_language(language)
+  if (!is.null(floors) && !(task == "recognition" && engine == "questplus")) {
+    stop("Floors are only supported for the QUEST+ recognition task.",
+         call. = FALSE)
+  }
+  if (!is.null(detection_guess) &&
+      (!is.numeric(detection_guess) || length(detection_guess) != 1 ||
+       is.na(detection_guess) || detection_guess <= 0 ||
+       detection_guess >= 0.5)) {
+    stop("`detection_guess` must be a number in (0, 0.5).", call. = FALSE)
+  }
   if (!is.numeric(fa_prior) || length(fa_prior) != 2 || any(is.na(fa_prior)) ||
       any(fa_prior <= 0)) {
     stop("`fa_prior` must be two positive numbers c(a, b).", call. = FALSE)
@@ -216,7 +238,8 @@ session_new <- function(subject_id, condition, samples,
   if (is.null(stimulus_loader)) {
     stimulus_loader <- function(id, type) NULL
   }
-  if (identical(task, "detection") && catch_rate == 0) {
+  if (identical(task, "detection") && catch_rate == 0 &&
+      is.null(detection_guess)) {
     warning("catch_rate = 0: detection threshold is NOT corrected for ",
             "false alarms.", call. = FALSE)
   }
@@ -232,8 +255,10 @@ session_new <- function(subject_id, condition, samples,
                 interleave = isTRUE(interleave) && length(samples) > 1,
                 adaptive_stop = adaptive_stop, stop_sd = stop_sd,
                 min_trials = min_trials, stop_reversals = stop_reversals,
-                fa_prior = fa_prior, run_cols = run_cols)
+                fa_prior = fa_prior, run_cols = run_cols,
+                detection_guess = detection_guess, release = release)
   s$priors <- priors
+  s$floors <- floors
   s$samples <- samples
   s$calibration <- calibration
   s$playback <- playback
@@ -346,13 +371,19 @@ session_new <- function(subject_id, condition, samples,
   lo <- if (cfg$task == "detection") -80 else -60
   hi <- max(lo + 10, min(20, max_level))
   tr$prior <- s$priors[[id]]
+  tr$lo <- lo
+  tr$hi <- hi
+  tr$floor <- s$floors[[id]]
+  tr$floor_now <- if (isTRUE(tr$floor$applied)) {
+    min(max(tr$floor$db, lo), hi)
+  } else {
+    NA_real_
+  }
+  tr$released <- FALSE
+  tr$release_trial <- NA_integer_
+  tr$release_correct <- NA_integer_
   tr$engine <- if (cfg$engine == "questplus") {
-    questplus_new(levels = seq(lo, hi, by = 1),
-                  thresholds = seq(lo, 20, by = 1),
-                  guess = if (cfg$task == "detection") 0.05 else 0.5,
-                  threshold_prior = if (isTRUE(tr$prior$used)) {
-                    list(centre = tr$prior$centre, sd = tr$prior$sd)
-                  })
+    .track_engine(s, tr, tr$floor_now)
   } else {
     levitt_new(max_level = hi)
   }
@@ -363,6 +394,51 @@ session_new <- function(subject_id, condition, samples,
   tr$summary <- NULL
   tr$done <- FALSE
   tr
+}
+
+# QUEST+ engine of a track. `floor_db` (NA: none) restricts the presented
+# levels; the threshold grid stays the full range, so estimates can lie below
+# the floor.
+.track_engine <- function(s, tr, floor_db = NA_real_) {
+  cfg <- s$cfg
+  from <- if (is.na(floor_db)) tr$lo else max(tr$lo, floor_db)
+  lo_thr <- if (cfg$task == "detection") -80 else -60
+  questplus_new(levels = seq(from, tr$hi, by = 1),
+                thresholds = seq(lo_thr, 20, by = 1),
+                guess = if (cfg$task == "detection") {
+                  if (is.null(cfg$detection_guess)) 0.05 else cfg$detection_guess
+                } else {
+                  0.5
+                },
+                threshold_prior = if (isTRUE(tr$prior$used)) {
+                  list(centre = tr$prior$centre, sd = tr$prior$sd)
+                })
+}
+
+# Release rule, evaluated once per sample after its first `release$n`
+# recognition items: >= `release$k` correct lowers the floor to the floor's
+# `lowered_db` for the remaining items; the posterior is rebuilt from the
+# history on the wider level grid.
+.check_release <- function(s, tr) {
+  rel <- s$cfg$release
+  if (is.null(rel) || !is.finite(tr$floor_now) || length(tr$rows) != rel$n) {
+    return(invisible(FALSE))
+  }
+  n_ok <- sum(vapply(tr$rows, function(r) isTRUE(r$response_correct),
+                     logical(1)))
+  tr$release_correct <- as.integer(n_ok)
+  if (n_ok < rel$k) return(invisible(FALSE))
+  lowered <- max(tr$lo, min(tr$floor$lowered_db, tr$floor_now))
+  tr$floor_now <- lowered
+  tr$released <- TRUE
+  tr$release_trial <- as.integer(rel$n)
+  old <- tr$engine
+  eng <- .track_engine(s, tr, lowered)
+  for (i in seq_along(old$history_levels)) {
+    eng <- questplus_update(eng, old$history_levels[i], old$history_correct[i])
+  }
+  tr$engine <- eng
+  invisible(TRUE)
 }
 
 #' @rdname session
@@ -444,11 +520,13 @@ session_answer <- function(s, response) {
     calibration_id = cfg$calibration_id, stringsAsFactors = FALSE
   )
   if (length(cfg$run_cols)) row <- cbind(row, as.data.frame(cfg$run_cols))
+  if (!is.null(s$floors)) row$floor_db <- tr$floor_now
   tr$rows[[length(tr$rows) + 1L]] <- row
   s$history[[length(s$history) + 1L]] <- row
   s$current <- NULL
 
   tr$trial_idx <- tr$trial_idx + 1L
+  if (cfg$task == "recognition" && !is.null(s$floors)) .check_release(s, tr)
   reason <- .track_stop_reason(cfg, tr)
   if (!is.null(reason)) .track_finish(s, tr, reason)
   s$pos <- s$pos + 1L
@@ -479,8 +557,12 @@ session_answer <- function(s, response) {
       if (inherits(eng, "musper_questplus")) {
         eng <- questplus_refit(eng, guess_used)
       }
+    } else if (!is.null(cfg$detection_guess)) {
+      # No catch trials: the fixed guess the engine already used.
+      guess_used <- cfg$detection_guess
     }
   }
+  tr$final_engine <- eng
   est <- engine_threshold(eng)
   tr$summary <- data.frame(
     subject_id = cfg$subject_id, condition = cfg$condition, task = cfg$task,
@@ -499,6 +581,13 @@ session_answer <- function(s, response) {
     if (!is.null(tr$prior)) {
       tr$summary <- cbind(tr$summary, .prior_columns(tr$prior))
     }
+  }
+  if (cfg$task == "detection" && !is.null(cfg$detection_guess) &&
+      inherits(eng, "musper_questplus")) {
+    tr$summary$l80_db <- .heard_l80(eng)
+  }
+  if (!is.null(s$floors)) {
+    tr$summary <- cbind(tr$summary, .floor_columns(tr, est$threshold))
   }
   tr$done <- TRUE
   invisible(tr)

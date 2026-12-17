@@ -32,7 +32,10 @@ session_new(
   stop_reversals = 8,
   priors = NULL,
   run_cols = NULL,
-  fa_prior = c(0.5, 0.5)
+  fa_prior = c(0.5, 0.5),
+  detection_guess = NULL,
+  floors = NULL,
+  release = NULL
 )
 
 session_next(s)
@@ -110,6 +113,20 @@ appended to every history and summary row. Default \code{NULL}.}
 smooth the detection false-alarm rate into the guess rate:
 \code{(n_fa + a) / (n_catch + a + b)}. Default \code{c(0.5, 0.5)} (the classic
 \code{(n_fa + 0.5) / (n_catch + 1)}).}
+
+\item{detection_guess}{Fixed guess (false-alarm) rate of the detection
+task. Default \code{NULL}: 0.05 inside the engine and, without catch trials,
+\code{guess_used = NA} in the summary (single-task behaviour). If a number,
+it is used by the engine and reported as \code{guess_used} when there are no
+catch trials (combined mode).}
+
+\item{floors}{Optional named list (by sample ID) of recognition floors
+from \code{\link[=musper_recognition_floor]{musper_recognition_floor()}}; QUEST+ recognition only. Presented
+levels are restricted to \verb{>= floor}. Adds the \verb{floor_*} columns.}
+
+\item{release}{\code{list(k, n)} or \code{NULL}. With floors: if at least \code{k} of the
+first \code{n} recognition items of a sample are correct, its floor is lowered
+to the floor's \code{lowered_db} for the remaining items (evaluated once).}
 
 \item{s}{A session from \code{session_new()}.}
 
