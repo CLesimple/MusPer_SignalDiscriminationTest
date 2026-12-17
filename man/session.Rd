@@ -29,7 +29,10 @@ session_new(
   adaptive_stop = FALSE,
   stop_sd = 2,
   min_trials = NULL,
-  stop_reversals = 8
+  stop_reversals = 8,
+  priors = NULL,
+  run_cols = NULL,
+  fa_prior = c(0.5, 0.5)
 )
 
 session_next(s)
@@ -42,7 +45,7 @@ session_progress(s)
 
 session_results(s)
 
-session_write(s, output_dir, partial = FALSE)
+session_write(s, output_dir, partial = FALSE, tag = NULL)
 }
 \arguments{
 \item{subject_id, condition}{Identifiers written to the output files.}
@@ -96,6 +99,18 @@ always has about 8 catch trials), each capped at \code{n_trials}. See
 \item{stop_reversals}{Reversals required for the Levitt staircase. Default
 8 (the first 2 are discarded by the threshold estimate).}
 
+\item{priors}{Optional named list (by sample ID) of recognition priors from
+\code{\link[=musper_recognition_prior]{musper_recognition_prior()}}; QUEST+ recognition only. Default \code{NULL}:
+flat prior as in the single-task mode.}
+
+\item{run_cols}{Optional named list of extra columns (e.g. \code{run_id})
+appended to every history and summary row. Default \code{NULL}.}
+
+\item{fa_prior}{Length-2 numeric \code{c(a, b)} of the pseudo-counts used to
+smooth the detection false-alarm rate into the guess rate:
+\code{(n_fa + a) / (n_catch + a + b)}. Default \code{c(0.5, 0.5)} (the classic
+\code{(n_fa + 0.5) / (n_catch + 1)}).}
+
 \item{s}{A session from \code{session_new()}.}
 
 \item{response}{One of the session's response labels.}
@@ -104,6 +119,8 @@ always has about 8 catch trials), each capped at \code{n_trials}. See
 
 \item{partial}{If \code{TRUE}, \verb{_partial} is appended to the file names (used for
 aborted sessions).}
+
+\item{tag}{Optional text (e.g. the task) inserted before the file suffix.}
 }
 \description{
 A session is a small mutable state machine that owns the adaptive engines,

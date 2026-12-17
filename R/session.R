@@ -149,6 +149,15 @@ musper_default_min_trials <- function(task = c("recognition", "detection")) {
 #'   [musper_default_min_trials()].
 #' @param stop_reversals Reversals required for the Levitt staircase. Default
 #'   8 (the first 2 are discarded by the threshold estimate).
+#' @param priors Optional named list (by sample ID) of recognition priors from
+#'   [musper_recognition_prior()]; QUEST+ recognition only. Default `NULL`:
+#'   flat prior as in the single-task mode.
+#' @param run_cols Optional named list of extra columns (e.g. `run_id`)
+#'   appended to every history and summary row. Default `NULL`.
+#' @param fa_prior Length-2 numeric `c(a, b)` of the pseudo-counts used to
+#'   smooth the detection false-alarm rate into the guess rate:
+#'   `(n_fa + a) / (n_catch + a + b)`. Default `c(0.5, 0.5)` (the classic
+#'   `(n_fa + 0.5) / (n_catch + 1)`).
 #' @keywords internal
 session_new <- function(subject_id, condition, samples,
                         task = c("recognition", "detection"),
@@ -159,10 +168,20 @@ session_new <- function(subject_id, condition, samples,
                         labels = c("music", "noise"), gap_ms = 0,
                         interleave = TRUE, language = "en",
                         adaptive_stop = FALSE, stop_sd = 2,
-                        min_trials = NULL, stop_reversals = 8) {
+                        min_trials = NULL, stop_reversals = 8,
+                        priors = NULL, run_cols = NULL,
+                        fa_prior = c(0.5, 0.5)) {
   task <- match.arg(task)
   engine <- match.arg(engine)
   language <- .check_language(language)
+  if (!is.numeric(fa_prior) || length(fa_prior) != 2 || any(is.na(fa_prior)) ||
+      any(fa_prior <= 0)) {
+    stop("`fa_prior` must be two positive numbers c(a, b).", call. = FALSE)
+  }
+  if (!is.null(priors) && !(task == "recognition" && engine == "questplus")) {
+    stop("Priors are only supported for the QUEST+ recognition task.",
+         call. = FALSE)
+  }
   if (is.null(min_trials)) {
     min_trials <- min(musper_default_min_trials(task), n_trials)
   }
@@ -212,7 +231,9 @@ session_new <- function(subject_id, condition, samples,
                 language = language,
                 interleave = isTRUE(interleave) && length(samples) > 1,
                 adaptive_stop = adaptive_stop, stop_sd = stop_sd,
-                min_trials = min_trials, stop_reversals = stop_reversals)
+                min_trials = min_trials, stop_reversals = stop_reversals,
+                fa_prior = fa_prior, run_cols = run_cols)
+  s$priors <- priors
   s$samples <- samples
   s$calibration <- calibration
   s$playback <- playback
@@ -324,10 +345,14 @@ session_new <- function(subject_id, condition, samples,
 
   lo <- if (cfg$task == "detection") -80 else -60
   hi <- max(lo + 10, min(20, max_level))
+  tr$prior <- s$priors[[id]]
   tr$engine <- if (cfg$engine == "questplus") {
     questplus_new(levels = seq(lo, hi, by = 1),
                   thresholds = seq(lo, 20, by = 1),
-                  guess = if (cfg$task == "detection") 0.05 else 0.5)
+                  guess = if (cfg$task == "detection") 0.05 else 0.5,
+                  threshold_prior = if (isTRUE(tr$prior$used)) {
+                    list(centre = tr$prior$centre, sd = tr$prior$sd)
+                  })
   } else {
     levitt_new(max_level = hi)
   }
@@ -418,6 +443,7 @@ session_answer <- function(s, response) {
     response_correct = correct, catch = cur$catch, engine = cfg$engine,
     calibration_id = cfg$calibration_id, stringsAsFactors = FALSE
   )
+  if (length(cfg$run_cols)) row <- cbind(row, as.data.frame(cfg$run_cols))
   tr$rows[[length(tr$rows) + 1L]] <- row
   s$history[[length(s$history) + 1L]] <- row
   s$current <- NULL
@@ -448,7 +474,8 @@ session_answer <- function(s, response) {
       n_fa <- sum(cat_rows$response == "yes")
       fa_rate <- n_fa / n_catch
       # Log-linear correction keeps the guess rate strictly inside (0, 0.5).
-      guess_used <- min(max((n_fa + 0.5) / (n_catch + 1), 0.01), 0.5)
+      guess_used <- min(max((n_fa + cfg$fa_prior[1]) /
+                              (n_catch + sum(cfg$fa_prior)), 0.01), 0.5)
       if (inherits(eng, "musper_questplus")) {
         eng <- questplus_refit(eng, guess_used)
       }
@@ -467,6 +494,12 @@ session_answer <- function(s, response) {
     threshold_spl_db = est$threshold + tr$native_spl,
     calibration_id = cfg$calibration_id, stringsAsFactors = FALSE
   )
+  if (length(cfg$run_cols)) {
+    tr$summary <- cbind(tr$summary, as.data.frame(cfg$run_cols))
+    if (!is.null(tr$prior)) {
+      tr$summary <- cbind(tr$summary, .prior_columns(tr$prior))
+    }
+  }
   tr$done <- TRUE
   invisible(tr)
 }
@@ -505,14 +538,16 @@ session_results <- function(s) {
 #' @param output_dir Output directory for the CSV files.
 #' @param partial If `TRUE`, `_partial` is appended to the file names (used for
 #'   aborted sessions).
+#' @param tag Optional text (e.g. the task) inserted before the file suffix.
 #' @keywords internal
-session_write <- function(s, output_dir, partial = FALSE) {
+session_write <- function(s, output_dir, partial = FALSE, tag = NULL) {
   res <- session_results(s)
   if (!dir.exists(output_dir)) {
     dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
   }
   stamp <- format(s$started, "%Y%m%d_%H%M%S")
   base <- paste(s$cfg$subject_id, s$cfg$condition, stamp, sep = "_")
+  if (!is.null(tag)) base <- paste(base, tag, sep = "_")
   if (partial) base <- paste0(base, "_partial")
   files <- c(history = file.path(output_dir, paste0(base, "_history.csv")),
              summary = file.path(output_dir, paste0(base, "_summary.csv")))

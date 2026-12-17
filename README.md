@@ -354,6 +354,35 @@ only active while the answer buttons are shown (not during playback, on the
 setup screen, in a dialog or while typing in a text/number field). Key repeat
 and Ctrl/Alt/Shift combinations are ignored and one trial accepts one answer.
 
+### Detection first, then recognition with a prior (combined mode)
+
+The app's **Test mode** selector offers (default) *Detection, then recognition
+with prior from detection* or *Single task* (exactly the single detection or
+recognition test described above). In the combined mode each sample is first
+run through a short **detection** part (default 10 trials, 20 % catch trials;
+fields *Detection: trials per sample* and *catch trials*), then through the
+**recognition** part (default 30 trials per sample). Trial numbers are fixed
+(QUEST+ only, no adaptive stopping), samples are interleaved within each part, a
+transition screen with the recognition instruction separates the parts. The
+detection threshold of every sample becomes a weakly informative Gaussian prior
+for its recognition threshold (centre = detection threshold + 4 dB, SD about 8 dB
+plus the detection uncertainty; flat over the slope). If the detection
+threshold is unreliable the flat prior is used. In this mode the false-alarm
+estimate of the short detection part is shrunk towards 5 % (`fa_prior =
+c(0.5, 9.5)`), because 10 trials with 20 % catch give only 2 catch trials.
+Programmatically:
+`run_test_combined("S01", "cond", observer = ..., training = TRUE)`.
+
+Two sets of files are written, `<subject>_<condition>_<timestamp>_detection_*.csv`
+and `..._recognition_*.csv`, in the usual format plus `run_id` and `mode`
+columns (shared by both parts) and, in the recognition summary, `prior_used`,
+`prior_centre_db`, `prior_sd_db`, `prior_offset_db`, `prior_source_threshold_db`
+and `prior_reason`. Rationale, simulations and the open question about few
+catch trials: [docs/combined_mode.md](docs/combined_mode.md).
+
+The detection instruction contains the conservative advice: *if you are
+guessing or not sure whether there is a soft sound, answer NO* (German: *Wenn
+Sie raten oder nicht sicher sind ... antworten Sie bitte mit Nein*).
 ### Training (practice run)
 
 A short practice run to get participants used to the sounds and the task; run
@@ -372,7 +401,10 @@ test); programmatically use `run_training()` or `run_test(..., training = TRUE)`
 - **Trials, no adaptive engine**: recognition = one example per selected sample
   (4 with the default samples), half music and half noise in random order
   (with 1 sample: one music and one noise example). Detection = 2 examples, one
-  with the soft part (cue) and one without (catch).
+  with the soft part (cue) and one without (catch). In the **combined mode**
+  the training runs both tasks in sequence: the detection examples first, then
+  one recognition example per sample, with a transition screen (the recognition
+  instruction) between them.
 - **Feedback** after each trial (correct / not correct, and what it was, e.g.
   "That was music" or "There was no soft part"), plus a short instruction text
   before the first trial. All texts are in English and German (`R/i18n.R`).

@@ -8,7 +8,7 @@ run_training(
   subject_id,
   condition,
   samples = NULL,
-  task = c("recognition", "detection"),
+  task = c("recognition", "detection", "combined"),
   level_db = -5,
   observer = NULL,
   calibration = NULL,
