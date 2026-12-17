@@ -179,6 +179,8 @@ the five offsets.
 3. The prior centre (offset +4 dB) is based on the three pilot samples; check
    it with the full data. Detection threshold and recognition threshold of a
    given sample must always be saved together (they are, via `run_id`).
+4. Whether recognition levels should be limited to audible levels: see
+   [`heard_floor_study.md`](heard_floor_study.md) (simulation comparison).
 
 ## Verified / not verified
 
