@@ -14,7 +14,7 @@ training_new(
   subject_id,
   condition,
   samples,
-  task = c("recognition", "detection"),
+  task = c("recognition", "detection", "combined"),
   level_db = -5,
   calibration = NULL,
   playback = NULL,
@@ -38,7 +38,9 @@ training_write(t, output_dir)
 
 \item{samples}{Character vector of sample IDs.}
 
-\item{task}{\code{"recognition"} or \code{"detection"}.}
+\item{task}{\code{"recognition"}, \code{"detection"} or \code{"combined"} (detection
+examples first, then recognition examples; used before
+\code{\link[=run_test_combined]{run_test_combined()}}).}
 
 \item{level_db}{Training gain (dB) of the soft part relative to its file
 level. Default -5.}
@@ -83,6 +85,7 @@ single sample two trials are used (music and noise).}
 \item{detection}{Two trials in fixed order: first one with the soft part
 ("cue"), then one without it (silence, i.e. a catch trial), so the
 participant knows what to listen for and what "nothing" sounds like.}
+\item{combined}{The detection trials followed by the recognition trials.}
 }
 
 The training level \code{level_db} is the broadband gain in dB of the soft part

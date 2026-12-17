@@ -35,10 +35,19 @@ NULL
 questplus_new <- function(levels = seq(-60, 20, by = 1),
                           thresholds = seq(-60, 20, by = 1),
                           slopes = c(0.2, 0.35, 0.5, 0.75, 1),
-                          lapse = 0.02, guess = 0.5) {
+                          lapse = 0.02, guess = 0.5, threshold_prior = NULL) {
   grid <- expand.grid(threshold = thresholds, slope = slopes,
                       KEEP.OUT.ATTRS = FALSE)
-  prior <- rep(1 / nrow(grid), nrow(grid))
+  # Flat prior by default. `threshold_prior = list(centre, sd)` gives a
+  # Gaussian prior over the threshold (flat over slope), truncated to the grid.
+  prior <- if (is.null(threshold_prior)) {
+    rep(1 / nrow(grid), nrow(grid))
+  } else {
+    lp <- -0.5 * ((grid$threshold - threshold_prior$centre) /
+                    threshold_prior$sd)^2
+    p <- exp(lp - max(lp))
+    p / sum(p)
+  }
 
   # Pre-compute P(correct | level, param) for every (level, grid) pair.
   pc <- outer(
@@ -53,6 +62,7 @@ questplus_new <- function(levels = seq(-60, 20, by = 1),
     list(levels = levels, grid = grid, log_post = log(prior),
          pc = pc, lapse = lapse, guess = guess,
          slopes = slopes, thresholds = thresholds,
+         threshold_prior = threshold_prior,
          history_levels = numeric(0), history_correct = logical(0),
          last_level = NULL, trials = 0L),
     class = c("musper_questplus", "musper_engine")
@@ -67,7 +77,7 @@ questplus_refit <- function(engine, guess) {
   # false-alarm rate observed on catch trials.
   new <- questplus_new(levels = engine$levels, thresholds = engine$thresholds,
                        slopes = engine$slopes, lapse = engine$lapse,
-                       guess = guess)
+                       guess = guess, threshold_prior = engine$threshold_prior)
   for (i in seq_along(engine$history_levels)) {
     new <- questplus_update(new, engine$history_levels[i],
                             engine$history_correct[i])

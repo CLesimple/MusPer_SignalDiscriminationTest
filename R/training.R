@@ -15,6 +15,7 @@
 #'   \item{detection}{Two trials in fixed order: first one with the soft part
 #'     ("cue"), then one without it (silence, i.e. a catch trial), so the
 #'     participant knows what to listen for and what "nothing" sounds like.}
+#'   \item{combined}{The detection trials followed by the recognition trials.}
 #' }
 #'
 #' The training level `level_db` is the broadband gain in dB of the soft part
@@ -30,7 +31,9 @@
 #'
 #' @param subject_id,condition Identifiers written to the training file.
 #' @param samples Character vector of sample IDs.
-#' @param task `"recognition"` or `"detection"`.
+#' @param task `"recognition"`, `"detection"` or `"combined"` (detection
+#'   examples first, then recognition examples; used before
+#'   [run_test_combined()]).
 #' @param level_db Training gain (dB) of the soft part relative to its file
 #'   level. Default -5.
 #' @param calibration Optional calibration (only its ID is recorded).
@@ -52,10 +55,15 @@
 NULL
 
 .training_plan <- function(task, samples) {
+  if (identical(task, "combined")) {
+    return(rbind(.training_plan("detection", samples),
+                 .training_plan("recognition", samples)))
+  }
   if (identical(task, "detection")) {
     ids <- sample(samples, 2, replace = length(samples) < 2)
     return(data.frame(sample = ids, stimulus = c("music", "none"),
-                      catch = c(FALSE, TRUE), stringsAsFactors = FALSE))
+                      catch = c(FALSE, TRUE), task = task,
+                      stringsAsFactors = FALSE))
   }
   n <- length(samples)
   if (n == 1) {
@@ -68,13 +76,13 @@ NULL
   }
   ord <- sample(length(ids))
   data.frame(sample = ids[ord], stimulus = types[ord], catch = FALSE,
-             stringsAsFactors = FALSE)
+             task = task, stringsAsFactors = FALSE)
 }
 
 #' @rdname training
 #' @keywords internal
 training_new <- function(subject_id, condition, samples,
-                         task = c("recognition", "detection"),
+                         task = c("recognition", "detection", "combined"),
                          level_db = -5, calibration = NULL, playback = NULL,
                          stimulus_loader = NULL, gap_ms = 0, language = "en") {
   task <- match.arg(task)
@@ -89,16 +97,17 @@ training_new <- function(subject_id, condition, samples,
   t <- new.env(parent = emptyenv())
   t$cfg <- list(subject_id = subject_id, condition = condition, task = task,
                 level_db = level_db, gap_ms = gap_ms, language = language,
-                labels = .musper_task_labels(task),
+                labels = if (task == "combined") NULL else .musper_task_labels(task),
                 calibration_id = .calibration_id(calibration))
   t$plan <- .training_plan(task, samples)
   t$playback <- playback
   t$stim <- list()
   for (id in unique(t$plan$sample)) {
+    needs_noise <- any(t$plan$sample == id & t$plan$task == "recognition")
     t$stim[[id]] <- list(
       loud = wave_to_numeric(stimulus_loader(id, "loud")),
       music = wave_to_numeric(stimulus_loader(id, "music")),
-      noise = if (task == "recognition") {
+      noise = if (needs_noise) {
         wave_to_numeric(stimulus_loader(id, "noise"))
       } else {
         NULL
@@ -140,7 +149,8 @@ training_next <- function(t) {
   }
   t$current <- list(sample = p$sample, trial = t$pos, n_trials = nrow(t$plan),
                     stimulus = p$stimulus, level_db = level, catch = p$catch,
-                    training = TRUE)
+                    training = TRUE, task = p$task,
+                    part_start = t$pos == 1L || t$plan$task[t$pos - 1L] != p$task)
   t$current
 }
 
@@ -174,11 +184,13 @@ training_answer <- function(t, response) {
   cur <- t$current
   if (is.null(cur)) stop("No pending trial.", call. = FALSE)
   cfg <- t$cfg
-  if (!response %in% cfg$labels) {
-    stop("`response` must be one of: ", paste(cfg$labels, collapse = ", "),
+  task <- cur$task
+  labels <- .musper_task_labels(task)
+  if (!response %in% labels) {
+    stop("`response` must be one of: ", paste(labels, collapse = ", "),
          call. = FALSE)
   }
-  if (cfg$task == "recognition") {
+  if (task == "recognition") {
     correct <- identical(response, cur$stimulus)
     feedback <- paste0("training_fb_", cur$stimulus)
   } else {
@@ -186,7 +198,7 @@ training_answer <- function(t, response) {
     feedback <- if (cur$catch) "training_fb_nocue" else "training_fb_cue"
   }
   t$history[[length(t$history) + 1L]] <- data.frame(
-    subject_id = cfg$subject_id, condition = cfg$condition, task = cfg$task,
+    subject_id = cfg$subject_id, condition = cfg$condition, task = task,
     language = cfg$language, training = TRUE, sample = cur$sample,
     trial = cur$trial, stimulus = cur$stimulus, level_db = cur$level_db,
     response = response, response_correct = correct, catch = cur$catch,
@@ -247,7 +259,7 @@ training_write <- function(t, output_dir) {
 #' @seealso [run_test()], [run_app()], [musper_text()]
 #' @export
 run_training <- function(subject_id, condition, samples = NULL,
-                         task = c("recognition", "detection"),
+                         task = c("recognition", "detection", "combined"),
                          level_db = -5, observer = NULL, calibration = NULL,
                          output_dir = ".", extdata_dir = NULL,
                          stimulus_loader = NULL, playback = NULL,
@@ -280,14 +292,26 @@ run_training <- function(subject_id, condition, samples = NULL,
                     language = language)
   lang <- t$cfg$language
   if (is.null(observer)) {
-    message(musper_text(paste0("training_intro_", task), lang))
+    message(musper_text(if (task == "combined") "training_intro_part1" else
+      paste0("training_intro_", task), lang))
   }
   while (!is.null(trial <- training_next(t))) {
+    if (is.null(observer) && task == "combined" && trial$part_start &&
+        trial$trial > 1L) {
+      message(musper_text("training_intro_part2", lang))
+    }
+    labels <- .musper_task_labels(trial$task)
     if (!is.null(observer)) {
-      response <- .observer_response(observer, task, trial, t$cfg$labels)
+      obs <- if (task == "combined" && is.list(observer) &&
+                 all(c("detection", "recognition") %in% names(observer))) {
+        observer[[trial$task]]
+      } else {
+        observer
+      }
+      response <- .observer_response(obs, trial$task, trial, labels)
     } else {
       training_play(t)
-      response <- responder(task, t$cfg$labels, trial)
+      response <- responder(trial$task, labels, trial)
     }
     fb <- training_answer(t, response)
     if (is.null(observer)) {
