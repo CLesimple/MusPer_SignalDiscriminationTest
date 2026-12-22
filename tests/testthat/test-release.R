@@ -90,7 +90,7 @@ test_that("release app starts the fixed combined protocol on samples A-C", {
     session$setInputs(subject = "S1", condition = "c1", language = "de",
                       device = "", channel = 1, training_level = -5,
                       # developer values must be ignored in release mode
-                      mode = "single", samples = "sampleD", n_detection = 99,
+                      mode = "single", samples = "sampleB", n_detection = 99,
                       detection_guess = 0.2)
     expect_equal(output$developer, "no")
     expect_match(output$release_summary$html, "Detektion 15, Erkennung 25")
@@ -124,7 +124,7 @@ test_that("developer mode exposes the parameters and flags the output", {
   shiny::testServer(app, {
     session$setInputs(subject = "S1", condition = "c1", language = "en",
                       device = "", channel = 1, training_level = -5,
-                      mode = "combined", samples = c("sampleA", "sampleD"),
+                      mode = "combined", samples = c("sampleA", "sampleC"),
                       interleave = FALSE, n_detection = 12, catch_rate_c = 0.1,
                       detection_guess = 0.05, n_recognition = 20,
                       use_floor = TRUE, floor_heard = "0.8", release_k = 13,
@@ -132,7 +132,7 @@ test_that("developer mode exposes the parameters and flags the output", {
     expect_equal(output$developer, "yes")
     session$setInputs(start = 1)
     cmb <- rv$combined
-    expect_equal(cmb$cfg$samples, c("sampleA", "sampleD"))
+    expect_equal(cmb$cfg$samples, c("sampleA", "sampleC"))
     expect_equal(cmb$cfg$n_detection, 12)
     expect_equal(cmb$cfg$floor_heard, 0.8)
     expect_equal(cmb$cfg$detection_guess, 0.05)

@@ -9,7 +9,7 @@ PR #11 (`docs/heard_floor_study.md`, only available once that PR is merged).
 ## Design (as built)
 
 Defaults per sample: **15 detection items, no catch trials, 25 recognition
-items**; samples A-C (sample D stays selectable). With 3 samples this is
+items**; samples A-C. With 3 samples this is
 45 + 75 = **120 items per condition**.
 
 1. **Detection** (15 items, no catch). Without catch trials the false-alarm rate

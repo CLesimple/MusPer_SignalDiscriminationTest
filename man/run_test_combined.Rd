@@ -42,8 +42,7 @@ run_test_combined(
 
 \item{condition}{Condition label (used in output filenames).}
 
-\item{samples}{Sample IDs. Default \code{NULL}: \code{sampleA}-\code{sampleC} (sample D
-is available but not part of the default selection).}
+\item{samples}{Sample IDs. Default \code{NULL}: \code{sampleA}-\code{sampleC}.}
 
 \item{observer}{Optional list \code{list(detection = ..., recognition = ...)} of
 simulated observers (\code{\link[=simulate_detection_observer]{simulate_detection_observer()}},

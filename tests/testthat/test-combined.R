@@ -17,7 +17,7 @@ test_that("combined defaults are 15 detection / 25 recognition, no catch trials"
   expect_equal(def$samples, c("sampleA", "sampleB", "sampleC"))
 })
 
-test_that("default combined samples are A-C; D stays selectable", {
+test_that("default combined samples are A-C even when more sample folders exist", {
   expect_equal(.combined_default_samples(paste0("sample", LETTERS[1:4])),
                c("sampleA", "sampleB", "sampleC"))
   expect_equal(.combined_default_samples(c("x", "y")), c("x", "y"))
