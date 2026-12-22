@@ -95,7 +95,7 @@ test_that("release app starts the fixed combined protocol on samples A-C", {
     expect_equal(output$developer, "no")
     expect_match(output$release_summary$html, "Detektion 15, Erkennung 25")
     session$setInputs(start = 1)
-    cmb <- rv$combined
+    cmb <- ctl$combined
     expect_false(is.null(cmb))
     expect_equal(rv$screen, "test")
     expect_equal(cmb$cfg$samples, c("sampleA", "sampleB", "sampleC"))
@@ -131,7 +131,7 @@ test_that("developer mode exposes the parameters and flags the output", {
                       release_n = 15, release_step_db = 3)
     expect_equal(output$developer, "yes")
     session$setInputs(start = 1)
-    cmb <- rv$combined
+    cmb <- ctl$combined
     expect_equal(cmb$cfg$samples, c("sampleA", "sampleC"))
     expect_equal(cmb$cfg$n_detection, 12)
     expect_equal(cmb$cfg$floor_heard, 0.8)

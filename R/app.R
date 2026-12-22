@@ -55,6 +55,21 @@
 #' the columns `developer_mode` and `release_config` (`TRUE` if all protocol
 #' parameters equal the release values).
 #'
+#' @section Participant window:
+#' With `participant_window = TRUE` the test is shown in two browser windows.
+#' The operator window (the one that opens at start) holds setup,
+#' calibration, training and start, and during a test shows the progress
+#' (per sample, floor flags) and the button "Open participant window". The
+#' participant window (`?view=participant` after the app address, opened by
+#' that button) shows only the instructions and the answer buttons. The state
+#' of the run is kept by the R process, not by the browser: if the participant
+#' window is closed by accident it can be reopened and resumes at the current
+#' trial, and answers that arrive twice or for an earlier trial are ignored.
+#' Only one run can be active at a time. The default (`FALSE`) is the
+#' single-window flow of earlier versions. See `docs/participant_window.md`.
+#'
+#' @param participant_window If `TRUE`, use the two-window mode. Default: the
+#'   option `musper.participant_window` or `FALSE` (single window).
 #' @return Does not return until the app is stopped.
 #' @export
 run_app <- function(output_dir = file.path(getwd(), "musper_results"),
@@ -62,12 +77,14 @@ run_app <- function(output_dir = file.path(getwd(), "musper_results"),
                     samples_dir = NULL, python = NULL,
                     host = "127.0.0.1", port = NULL, launch.browser = TRUE,
                     language = NULL,
-                    developer = getOption("musper.developer", FALSE)) {
+                    developer = getOption("musper.developer", FALSE),
+                    participant_window =
+                      getOption("musper.participant_window", FALSE)) {
   if (is.null(cal_dir)) cal_dir <- calibration_dir()
   developer <- isTRUE(developer)
   if (is.null(language)) language <- if (developer) "en" else "de"
   app <- build_app(output_dir, cal_dir, samples_dir, python, language,
-                   developer)
+                   developer, participant_window = isTRUE(participant_window))
   shiny::runApp(app, host = host, port = port, launch.browser = launch.browser)
 }
 
@@ -130,15 +147,23 @@ body { background:#f4f6f8; font-size:22px; }
 # playback, on the setup screen or while a dialog is open.
 .shortcut_keys <- c(left = "a", right = "l")
 
-.response_buttons <- function(ids, txt, cls, keys = .shortcut_keys) {
-  btn <- function(id, label, colour, key) {
-    shiny::actionButton(
+.response_buttons <- function(ids, txt, cls, keys = .shortcut_keys,
+                              trial_id = NULL) {
+  btn <- function(id, idx, label, colour, key) {
+    b <- shiny::actionButton(
       id, shiny::tagList(label, shiny::span(class = "key-hint", toupper(key))),
       class = paste(cls, "resp-btn", colour))
+    # The participant window tags each button with the trial it belongs to,
+    # so that an answer for an earlier trial can be recognised and ignored.
+    if (!is.null(trial_id)) {
+      b$attribs[["data-trial"]] <- trial_id
+      b$attribs[["data-idx"]] <- idx
+    }
+    b
   }
   shiny::fluidRow(
-    shiny::column(6, btn(ids[1], txt[1], "btn-success", keys[["left"]])),
-    shiny::column(6, btn(ids[2], txt[2], "btn-danger", keys[["right"]])))
+    shiny::column(6, btn(ids[1], 1, txt[1], "btn-success", keys[["left"]])),
+    shiny::column(6, btn(ids[2], 2, txt[2], "btn-danger", keys[["right"]])))
 }
 
 .shortcut_js <- function(keys = .shortcut_keys) {
@@ -170,15 +195,25 @@ body { background:#f4f6f8; font-size:22px; }
     if (b.dataset.used) { e.stopImmediatePropagation(); e.preventDefault(); return; }
     Array.prototype.forEach.call(document.querySelectorAll('.resp-btn'),
       function(x) { x.dataset.used = '1'; });
+    if (b.dataset.trial && window.Shiny && Shiny.setInputValue) {
+      Shiny.setInputValue('answer', {trial: parseInt(b.dataset.trial, 10),
+        idx: parseInt(b.dataset.idx, 10), nonce: Math.random()},
+        {priority: 'event'});
+    }
   }, true);
 })();
 ", keys[["left"]], keys[["right"]])
 }
 
 build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
-                      python = NULL, language = "en", developer = FALSE) {
+                      python = NULL, language = "en", developer = FALSE,
+                      participant_window = FALSE) {
   language <- .check_language(language)
   developer <- isTRUE(developer)
+  participant_window <- isTRUE(participant_window)
+  # In two-window mode the run state is shared by all browser sessions; in the
+  # single-window flow every session has its own (see server()).
+  shared_ctl <- if (participant_window) run_ctl_new(output_dir) else NULL
   if (is.null(samples_dir)) {
     samples_dir <- system.file("extdata", "samples",
                                package = "MusPerDiscrimination")
@@ -196,7 +231,7 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
   }
   dev_choices <- c("None (dry run, no sound)" = "", stats::setNames(dev_names, dev_names))
 
-  ui <- shiny::fluidPage(
+  operator_ui <- shiny::fluidPage(
     shiny::tags$head(
       shiny::tags$style(.app_css),
       shiny::tags$script(shiny::HTML(.shortcut_js())),
@@ -295,15 +330,56 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
                             shiny::uiOutput("done_ui"))
   )
 
+  participant_ui <- shiny::fluidPage(
+    shiny::tags$head(
+      shiny::tags$style(.app_css),
+      shiny::tags$script(shiny::HTML(.shortcut_js())),
+      shiny::tags$meta(name = "viewport",
+                       content = "width=device-width, initial-scale=1")
+    ),
+    shiny::tags$title("MusPer participant"),
+    shiny::actionButton(
+      "fullscreen", "Full screen",
+      onclick = "document.documentElement.requestFullscreen()"),
+    shiny::uiOutput("participant_ui")
+  )
+
+  # The participant window is the same app with `?view=participant`. The
+  # single-window flow keeps the plain static page.
+  ui <- if (!participant_window) operator_ui else function(req) {
+    if (identical(.musper_view_query(req$QUERY_STRING), "participant")) {
+      participant_ui
+    } else {
+      operator_ui
+    }
+  }
+
   server <- function(input, output, session) {
+    # Participant window of the two-window mode: only the participant view.
+    if (identical(.musper_view(session), "participant")) {
+      if (!is.null(shared_ctl)) {
+        ctl <- shared_ctl
+        .participant_server(input, output, session, ctl, language)
+      }
+      return(invisible())
+    }
+    ctl <- if (is.null(shared_ctl)) run_ctl_new(output_dir) else shared_ctl
+    token <- session$token
+    two_windows <- !is.null(shared_ctl)
     rv <- shiny::reactiveValues(
       screen = "setup", cal = load_calibration(calibration_dir),
-      cal_tick = 0, runs = list_runs(output_dir), session = NULL,
-      phase = "idle", ticks = 0, trial = NULL, error = NULL, summary = NULL,
+      cal_tick = 0, runs = list_runs(output_dir),
       training = NULL, tphase = "idle", tticks = 0, ttrial = NULL,
-      tfb = NULL, terror = NULL, combined = NULL, summary_det = NULL,
+      tfb = NULL, terror = NULL,
       tpart2_shown = FALSE, dev = developer
     )
+    # An operator window opened while a run is active (e.g. reloaded) takes
+    # over the run and shows the test screen again.
+    if (two_windows && isTRUE(ctl$active)) {
+      run_ctl_claim(ctl, token)
+      rv$screen <- "test"
+    }
+    session$onSessionEnded(function() run_ctl_drop(ctl, token))
     output$screen <- shiny::renderText(rv$screen)
     shiny::outputOptions(output, "screen", suspendWhenHidden = FALSE)
     output$developer <- shiny::renderText(if (isTRUE(rv$dev)) "yes" else "no")
@@ -543,11 +619,16 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
             type = "message", duration = 8)
         }
       }
+      if (isTRUE(ctl$active)) {
+        shiny::showNotification(
+          "A test is already running. Abort it first or finish it.",
+          type = "error")
+        return()
+      }
       if (!precheck(st)) return()
       lang <- st$language
-      rv$summary_det <- NULL
       if (combined) {
-        rv$combined <- combined_new(
+        cmb <- combined_new(
           input$subject, input$condition, st$samples,
           n_detection = st$n_detection,
           n_recognition = st$n_recognition,
@@ -562,14 +643,10 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
           interleave = st$interleave, language = lang,
           extra_cols = list(developer_mode = isTRUE(rv$dev),
                             release_config = .is_release_config(st)))
-        rv$session <- rv$combined$session
-        rv$error <- NULL
-        rv$screen <- "test"
-        rv$phase <- "intro"
+        if (run_ctl_start(ctl, token, combined = cmb)) rv$screen <- "test"
         return()
       }
-      rv$combined <- NULL
-      rv$session <- session_new(
+      s <- session_new(
         input$subject, input$condition, st$samples, task = input$task,
         engine = input$engine, n_trials = input$n_trials,
         catch_rate = input$catch_rate, calibration = rv$cal,
@@ -581,75 +658,39 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
         stop_reversals = if (is.null(input$stop_reversals)) 8 else input$stop_reversals,
         playback = make_playback(),
         stimulus_loader = .default_stimulus_loader(samples_dir))
-      rv$error <- NULL
-      rv$screen <- "test"
-      rv$phase <- "next"
+      if (run_ctl_start(ctl, token, session = s)) rv$screen <- "test"
     })
 
     # Instruction screen shown before each part of the combined test.
-    shiny::observeEvent(input$part_begin, {
-      if (identical(rv$phase, "intro")) rv$phase <- "next"
-    })
+    shiny::observeEvent(input$part_begin, run_ctl_begin_part(ctl))
 
-    shiny::observeEvent(rv$phase, {
-      if (rv$phase != "next") return()
-      s <- rv$session
-      trial <- session_next(s)
-      if (is.null(trial)) {
-        cmb <- rv$combined
-        if (!is.null(cmb)) {
-          nxt <- combined_advance(cmb, output_dir)
-          if (identical(nxt, "recognition")) {
-            rv$session <- cmb$session
-            rv$phase <- "intro"
-            return()
-          }
-          rv$summary_det <- cmb$results$detection$summary
-          rv$summary <- cmb$results$recognition$summary
-        } else {
-          session_write(s, output_dir)
-          rv$summary <- session_results(s)$summary
-        }
+    # Automatic steps of the run. Only the driver session executes them, so a
+    # second window never processes a trial twice.
+    shiny::observeEvent(ctl$ver(), {
+      if (!run_ctl_is_driver(ctl, token) || ctl$phase != "next") return()
+      run_ctl_advance(ctl)
+      if (identical(ctl$status, "finished") && !ctl$active) {
         rv$runs <- list_runs(output_dir)
-        rv$phase <- "idle"
         rv$screen <- "done"
-      } else {
-        rv$trial <- trial
-        rv$ticks <- 0
-        rv$phase <- "listen"
       }
     })
 
     # Show "Listen..." first, then play after a short pause (UI flush).
     shiny::observe({
-      if (rv$phase == "listen") {
+      ctl$ver()
+      if (run_ctl_is_driver(ctl, token) && ctl$phase == "listen") {
         shiny::invalidateLater(400, session)
-        n <- shiny::isolate(rv$ticks)
-        if (n < 1) {
-          rv$ticks <- n + 1
-        } else {
-          rv$ticks <- 0
-          ok <- tryCatch({ session_play(shiny::isolate(rv$session)); TRUE },
-                         error = function(e) {
-                           rv$error <- conditionMessage(e)
-                           FALSE
-                         })
-          rv$phase <- if (ok) "respond" else "error"
-        }
+        run_ctl_tick(ctl)
       }
     })
 
-    answer <- function(idx) {
-      if (!identical(rv$phase, "respond")) return()
-      s <- rv$session
-      session_answer(s, s$cfg$labels[idx])
-      rv$phase <- "next"
-    }
-    shiny::observeEvent(input$resp_a, answer(1))
-    shiny::observeEvent(input$resp_b, answer(2))
+    # Single window: the answer buttons of this window. (In two-window mode
+    # the operator window has none; answers come from the participant window.)
+    shiny::observeEvent(input$resp_a, run_ctl_answer(ctl, 1))
+    shiny::observeEvent(input$resp_b, run_ctl_answer(ctl, 2))
 
     shiny::observeEvent(input$abort, {
-      lang <- rv$session$cfg$language
+      lang <- ctl$session$cfg$language
       shiny::showModal(shiny::modalDialog(
         musper_text("abort_confirm", lang),
         footer = shiny::tagList(
@@ -658,14 +699,7 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
     })
     shiny::observeEvent(input$abort_yes, {
       shiny::removeModal()
-      if (!is.null(rv$combined)) {
-        combined_abort(rv$combined, output_dir)
-        rv$combined <- NULL
-      } else {
-        session_write(rv$session, output_dir, partial = TRUE)
-      }
-      rv$phase <- "idle"
-      rv$session <- NULL
+      run_ctl_abort(ctl)
       rv$screen <- "setup"
     })
 
@@ -811,16 +845,18 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
     })
 
     output$test_ui <- shiny::renderUI({
-      s <- rv$session
+      run_ctl_depend(ctl)
+      s <- ctl$session
       if (is.null(s)) return(NULL)
       lang <- s$cfg$language
-      part_label <- if (!is.null(rv$combined)) {
+      if (two_windows) return(.operator_monitor(ctl))
+      part_label <- if (!is.null(ctl$combined)) {
         paste0(musper_text(if (s$cfg$task == "detection") "part1_short" else
           "part2_short", lang), " - ")
       } else {
         ""
       }
-      if (identical(rv$phase, "intro")) {
+      if (identical(ctl$phase, "intro")) {
         return(shiny::tagList(
           shiny::div(class = "progress-line",
                      musper_text(if (s$cfg$task == "detection")
@@ -846,12 +882,12 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
         sprintf(musper_text("sample_trial", lang), pr$sample_idx,
                 pr$n_samples, min(pr$trial, pr$n_trials), pr$n_trials)
       })
-      body <- if (rv$phase == "error") {
+      body <- if (ctl$phase == "error") {
         shiny::div(class = "card bad",
-                   paste(musper_text("playback_error", lang), rv$error),
+                   paste(musper_text("playback_error", lang), ctl$error),
                    shiny::actionButton("abort_yes",
                                        musper_text("back_setup", lang)))
-      } else if (rv$phase == "respond") {
+      } else if (ctl$phase == "respond") {
         txt <- response_button_text(s$cfg$task, lang)
         cls <- if (s$cfg$task == "detection") "big-btn long" else "big-btn"
         .response_buttons(c("resp_a", "resp_b"), txt, cls)
@@ -864,26 +900,33 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
     })
 
     output$done_ui <- shiny::renderUI({
-      lang <- if (is.null(rv$session)) language else rv$session$cfg$language
+      run_ctl_depend(ctl)
+      lang <- if (is.null(ctl$session)) language else ctl$session$cfg$language
       shiny::div(class = "card",
         shiny::h3(musper_text("finished", lang)),
-        if (!is.null(rv$summary_det)) shiny::tagList(
+        if (!is.null(ctl$summary_det)) shiny::tagList(
           shiny::h4("Detection"), shiny::tableOutput("final_summary_det"),
           shiny::h4("Recognition")),
         shiny::tableOutput("final_summary"),
-        if (length(ov <- musper_floor_overview(rv$summary))) shiny::tagList(
+        if (length(ov <- musper_floor_overview(ctl$summary))) shiny::tagList(
           shiny::h4("Floor overview"),
           shiny::tags$ul(lapply(ov, shiny::tags$li))),
         shiny::actionButton("new_test", musper_text("new_test", lang),
                             class = "btn-primary"))
     })
 
-    output$final_summary <- shiny::renderTable(rv$summary)
-    output$final_summary_det <- shiny::renderTable(rv$summary_det)
+    output$final_summary <- shiny::renderTable({
+      run_ctl_depend(ctl)
+      ctl$summary
+    })
+    output$final_summary_det <- shiny::renderTable({
+      run_ctl_depend(ctl)
+      ctl$summary_det
+    })
   }
 
   app <- shiny::shinyApp(ui, server)
   # Kept so the generated UI can be inspected (tests, documentation).
-  attr(app, "musper_ui") <- ui
+  attr(app, "musper_ui") <- operator_ui
   app
 }

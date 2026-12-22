@@ -40,6 +40,8 @@ musper_languages <- function() {
     playback_error = "Playback error:",
     finished = "Test finished",
     new_test = "New test",
+    wait_start = "Please wait. The test has not started yet.",
+    finished_thanks = "Thank you!",
     training = "Training",
     training_intro_recognition = paste(
       "You will hear a loud sound followed by a soft sound.",
@@ -114,6 +116,8 @@ musper_languages <- function() {
     playback_error = "Wiedergabefehler:",
     finished = "Test beendet",
     new_test = "Neuer Test",
+    wait_start = "Bitte warten. Der Test hat noch nicht begonnen.",
+    finished_thanks = "Vielen Dank!",
     training = "Training",
     training_intro_recognition = paste(
       "Sie h\u00f6ren zuerst einen lauten Klang und danach einen leisen.",
