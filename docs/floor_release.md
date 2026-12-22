@@ -13,8 +13,9 @@ items**; samples A-C (sample D stays selectable). With 3 samples this is
 45 + 75 = **120 items per condition**.
 
 1. **Detection** (15 items, no catch). Without catch trials the false-alarm rate
-   cannot be estimated, so a **fixed guess rate of 0.05** (`detection_guess`) is
-   used in the detection engine. The summary reports `guess_used = 0.05`,
+   cannot be estimated, so the detection engine uses a fixed guess rate
+   (`detection_guess`, **default 0** since the release mode; earlier versions
+   used 0.05, see [release_mode.md](release_mode.md)). The summary reports `guess_used = 0`,
    `fa_rate = NA`, `n_catch = 0`, `l80_db` (the 80 %-heard level
    `threshold + ln(4)/slope`) and `heard_inv_slope` (posterior mean of
    1/slope, so that the level of any heard fraction h is

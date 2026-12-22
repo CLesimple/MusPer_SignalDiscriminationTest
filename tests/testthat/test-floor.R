@@ -178,7 +178,7 @@ test_that("catch trials still work in the combined mode when requested", {
     output_dir = withr::local_tempdir())
   expect_equal(res$detection$summary$n_catch, 2)
   expect_false(is.na(res$detection$summary$fa_rate))
-  expect_false(res$detection$summary$guess_used == 0.05)
+  expect_gt(res$detection$summary$guess_used, 0)
 })
 
 test_that("floor overview describes released and kept floors", {

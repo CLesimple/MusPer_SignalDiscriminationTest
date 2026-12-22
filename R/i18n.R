@@ -81,7 +81,21 @@ musper_languages <- function() {
     training_fb_nocue = "There was no soft part.",
     training_next = "Next",
     training_done = "Training finished",
-    training_saved = "Training finished. Press the button to continue."
+    training_saved = "Training finished. Press the button to continue.",
+    rel_title = "Test settings (fixed in release mode)",
+    rel_mode = paste("Mode: detection, then recognition (music or noise) with",
+                     "a prior from the detection result"),
+    rel_samples = "Samples: %s (interleaved)",
+    rel_samples_seq = "Samples: %s (one after the other)",
+    rel_items = "Items per sample: detection %d, recognition %d (total %d)",
+    rel_catch_none = "Catch trials: none",
+    rel_catch = "Catch trials: %d %% of the detection items",
+    rel_guess = "Guess rate of the detection part: %s (fixed, not measured)",
+    rel_guess_est = "Guess rate of the detection part: estimated from catch trials",
+    rel_floor = paste("Floor: recognition starts at the level where the soft",
+                      "part is heard %d %% of the time; lowered by %s dB if %d",
+                      "of the first %d items of a sample are correct"),
+    rel_floor_off = "Floor: off (prior only)"
   ),
   de = list(
     listen = "Zuh\u00f6ren",
@@ -143,7 +157,22 @@ musper_languages <- function() {
     training_fb_nocue = "Es gab keinen leisen Teil.",
     training_next = "Weiter",
     training_done = "Training beendet",
-    training_saved = "Training beendet. Dr\u00fccken Sie die Taste zum Fortfahren."
+    training_saved = "Training beendet. Dr\u00fccken Sie die Taste zum Fortfahren.",
+    rel_title = "Testeinstellungen (im Release-Modus fest)",
+    rel_mode = paste("Modus: erst Detektion, dann Erkennung (Musik oder",
+                     "Rauschen) mit Prior aus dem Detektionsergebnis"),
+    rel_samples = "Beispiele: %s (gemischt)",
+    rel_samples_seq = "Beispiele: %s (nacheinander)",
+    rel_items = "Durchg\u00e4nge pro Beispiel: Detektion %d, Erkennung %d (gesamt %d)",
+    rel_catch_none = "Catch-Trials: keine",
+    rel_catch = "Catch-Trials: %d %% der Detektionsdurchg\u00e4nge",
+    rel_guess = "Ratewahrscheinlichkeit der Detektion: %s (fest, nicht gemessen)",
+    rel_guess_est = "Ratewahrscheinlichkeit der Detektion: aus Catch-Trials gesch\u00e4tzt",
+    rel_floor = paste("Untergrenze: Erkennung beginnt bei dem Pegel, bei dem",
+                      "der leise Teil zu %d %% geh\u00f6rt wird; um %s dB gesenkt,",
+                      "wenn %d der ersten %d Durchg\u00e4nge eines Beispiels",
+                      "richtig sind"),
+    rel_floor_off = "Untergrenze: aus (nur Prior)"
   )
 )
 

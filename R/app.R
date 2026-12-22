@@ -12,7 +12,7 @@
 #'     detection threshold, see [run_test_combined()]; or a single task:
 #'     recognition or detection with QUEST+ or Levitt), samples,
 #'     number of trials, ASIO device and channel, calibration status and
-#'     previous runs.
+#'     previous runs (release mode: reduced, see below).
 #'   \item **Calibration**: play the calibration noise / 1 kHz check tone,
 #'     enter the SPL meter reading, and store the calibration once. It is
 #'     loaded automatically afterwards; the test is blocked if the device,
@@ -30,7 +30,30 @@
 #' @param python Python executable for the ASIO helper.
 #' @param host,port,launch.browser Passed to [shiny::runApp()].
 #' @param language Initially selected language of the test screen, `"en"` or
-#'   `"de"`; it can be changed on the setup screen. See [musper_text()].
+#'   `"de"`; it can be changed on the setup screen. Default `NULL`: `"de"` in
+#'   release mode, `"en"` in developer mode. See [musper_text()].
+#' @param developer If `TRUE`, start in **developer mode** (all parameters
+#'   exposed, as in earlier versions). Default: the option `musper.developer`
+#'   or `FALSE`, i.e. the **release mode** for clinical testing. See below.
+#'
+#' @section Release and developer mode:
+#' The default **release mode** shows only participant (previous participants
+#' drop-down and number), condition, language (default Deutsch), playback
+#' device and channel, calibration, the training gain, the training button and
+#' the start button, plus a confirmation text generated from the fixed
+#' settings (test mode, items, catch trials, guess rate, floor). All other
+#' parameters are fixed to [musper_release_settings()]: detection then
+#' recognition with prior, samples A-C only, interleaved, 15 detection and 25
+#' recognition items per sample, no catch trials, detection guess rate 0,
+#' floor at the 50 %-heard level, released (lowered by 2 dB) if 12 of the
+#' first 15 recognition items of a sample are correct. **Developer mode**
+#' exposes every parameter (single-task mode, engines, adaptive stopping,
+#' all samples, floor settings, ...). Start with `run_app(developer = TRUE)`,
+#' set `options(musper.developer = TRUE)`, or tick "Developer mode" at the
+#' bottom of the setup screen (it asks for confirmation and is only available
+#' on the setup screen, never during a test). Combined-mode output files have
+#' the columns `developer_mode` and `release_config` (`TRUE` if all protocol
+#' parameters equal the release values).
 #'
 #' @return Does not return until the app is stopped.
 #' @export
@@ -38,9 +61,13 @@ run_app <- function(output_dir = file.path(getwd(), "musper_results"),
                     cal_dir = NULL,
                     samples_dir = NULL, python = NULL,
                     host = "127.0.0.1", port = NULL, launch.browser = TRUE,
-                    language = "en") {
+                    language = NULL,
+                    developer = getOption("musper.developer", FALSE)) {
   if (is.null(cal_dir)) cal_dir <- calibration_dir()
-  app <- build_app(output_dir, cal_dir, samples_dir, python, language)
+  developer <- isTRUE(developer)
+  if (is.null(language)) language <- if (developer) "en" else "de"
+  app <- build_app(output_dir, cal_dir, samples_dir, python, language,
+                   developer)
   shiny::runApp(app, host = host, port = port, launch.browser = launch.browser)
 }
 
@@ -149,8 +176,9 @@ body { background:#f4f6f8; font-size:22px; }
 }
 
 build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
-                      python = NULL, language = "en") {
+                      python = NULL, language = "en", developer = FALSE) {
   language <- .check_language(language)
+  developer <- isTRUE(developer)
   if (is.null(samples_dir)) {
     samples_dir <- system.file("extdata", "samples",
                                package = "MusPerDiscrimination")
@@ -183,13 +211,16 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       shiny::selectInput("prev_subject", "Previous participant", choices = "(new)"),
       shiny::textInput("subject", "Participant number"),
       shiny::textInput("condition", "Condition"),
-      shiny::radioButtons("mode", "Test mode", choices = c(
-        "Detection, then recognition with prior from detection (recommended)" = "combined",
-        "Single task (detection OR recognition)" = "single")),
       shiny::radioButtons("language", "Language / Sprache (test screen)",
                           inline = TRUE, choices = stats::setNames(
                             names(musper_languages()), musper_languages()),
                           selected = language),
+      # Developer-only parameters (hidden, not removed, in release mode so the
+      # values of the shared fields survive a switch).
+      shiny::conditionalPanel("output.developer == 'yes'",
+      shiny::radioButtons("mode", "Test mode", choices = c(
+        "Detection, then recognition with prior from detection (recommended)" = "combined",
+        "Single task (detection OR recognition)" = "single")),
       shiny::checkboxGroupInput("samples", "Samples", choices = sample_ids,
                                 selected = .combined_default_samples(sample_ids),
                                 inline = TRUE),
@@ -197,7 +228,8 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
                            "Interleave samples (mix trials of all samples)", TRUE),
       shiny::conditionalPanel("input.mode == 'combined'",
         shiny::numericInput("n_detection", "Detection: trials per sample (incl. catch trials)", 15, min = 5, max = 100),
-        shiny::sliderInput("catch_rate_c", "Detection: catch trials (no soft part; 0 = none, guess rate fixed at 5 %)", 0, 0.5, 0, step = 0.05),
+        shiny::sliderInput("catch_rate_c", "Detection: catch trials (no soft part; 0 = none, then the fixed guess rate below is used)", 0, 0.5, 0, step = 0.05),
+        shiny::numericInput("detection_guess", "Detection: fixed guess rate without catch trials (0 = answer yes only if sure)", 0, min = 0, max = 0.45, step = 0.01),
         shiny::numericInput("n_recognition", "Recognition: trials per sample", 25, min = 10, max = 200),
         shiny::checkboxInput("use_floor",
           "Floor: present recognition levels only at or above a heard level of the detection part", TRUE),
@@ -226,7 +258,7 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
         shiny::numericInput("min_trials", "Minimum trials per sample (default: 30 recognition, 40 detection)",
                             musper_default_min_trials("recognition"), min = 5, max = 200)),
       shiny::conditionalPanel("input.task == 'detection'",
-        shiny::sliderInput("catch_rate", "Catch trials (no soft part)", 0, 0.5, 0.0, step = 0.05))),
+        shiny::sliderInput("catch_rate", "Catch trials (no soft part)", 0, 0.5, 0.0, step = 0.05)))),
       shiny::h3("Playback"),
       shiny::selectInput("device", "ASIO device", choices = dev_choices),
       shiny::numericInput("channel", "Output channel (1-based)", 1, min = 1, max = 64),
@@ -234,9 +266,14 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       shiny::actionButton("to_cal", "Calibration..."),
       shiny::numericInput("training_level", "Training: gain of the soft part (dB re file level)", -5, min = -20, max = 30, step = 1),
       shiny::actionButton("start_training", "Training (practice)"),
+      shiny::conditionalPanel("output.developer != 'yes'",
+                              shiny::uiOutput("release_summary")),
       shiny::actionButton("start", "Start test", class = "btn-primary"),
       shiny::h3("Previous runs"),
-      shiny::tableOutput("runs")
+      shiny::tableOutput("runs"),
+      shiny::hr(),
+      shiny::checkboxInput("dev_toggle", "Developer mode (all parameters)",
+                           developer)
     )),
     shiny::conditionalPanel("output.screen == 'calibration'", shiny::div(class = "card",
       shiny::h3("Calibration"),
@@ -265,13 +302,79 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       phase = "idle", ticks = 0, trial = NULL, error = NULL, summary = NULL,
       training = NULL, tphase = "idle", tticks = 0, ttrial = NULL,
       tfb = NULL, terror = NULL, combined = NULL, summary_det = NULL,
-      tpart2_shown = FALSE
+      tpart2_shown = FALSE, dev = developer
     )
     output$screen <- shiny::renderText(rv$screen)
     shiny::outputOptions(output, "screen", suspendWhenHidden = FALSE)
+    output$developer <- shiny::renderText(if (isTRUE(rv$dev)) "yes" else "no")
+    shiny::outputOptions(output, "developer", suspendWhenHidden = FALSE)
+
+    # Effective settings: the fixed release values, or (developer mode) the
+    # values of the setup screen.
+    app_settings <- function() {
+      lang <- if (is.null(input$language)) language else input$language
+      if (!isTRUE(rv$dev)) {
+        st <- musper_release_settings()
+        st$samples <- intersect(st$samples, sample_ids)
+        st$language <- lang
+        st$training_level_db <- input$training_level
+        return(st)
+      }
+      has_floor <- isTRUE(input$use_floor)
+      list(
+        mode = if (identical(input$mode, "single")) "single" else "combined",
+        samples = input$samples, interleave = isTRUE(input$interleave),
+        n_detection = input$n_detection, n_recognition = input$n_recognition,
+        catch_rate = input$catch_rate_c,
+        detection_guess = if (is.null(input$detection_guess)) 0 else input$detection_guess,
+        use_prior = TRUE, use_floor = has_floor,
+        floor_heard = if (has_floor) as.numeric(input$floor_heard) else 0.5,
+        floor_margin = 0,
+        release_k = if (has_floor) input$release_k,
+        release_n = if (has_floor) input$release_n else 15,
+        release_step_db = if (has_floor) input$release_step_db else 2,
+        language = lang, training_level_db = input$training_level)
+    }
+
+    output$release_summary <- shiny::renderUI({
+      st <- musper_release_settings()
+      st$samples <- intersect(st$samples, sample_ids)
+      lang <- if (is.null(input$language)) language else input$language
+      lines <- musper_release_summary(lang, st)
+      shiny::div(class = "card",
+                 shiny::h4(lines[1]),
+                 shiny::tags$ul(lapply(lines[-1], shiny::tags$li)))
+    })
+
+    # Developer mode can only be switched on the setup screen (the checkbox is
+    # not shown during calibration, training or a test) and switching it on
+    # needs a confirmation.
+    shiny::observeEvent(input$dev_toggle, {
+      want <- isTRUE(input$dev_toggle)
+      if (want == isTRUE(rv$dev) || rv$screen != "setup") return()
+      if (want) {
+        shiny::showModal(shiny::modalDialog(
+          "Switch to developer mode? All parameters become editable and the fixed clinical settings no longer apply.",
+          footer = shiny::tagList(
+            shiny::actionButton("dev_no", "Cancel"),
+            shiny::actionButton("dev_yes", "Developer mode",
+                                class = "btn-warning")),
+          easyClose = FALSE))
+      } else {
+        rv$dev <- FALSE
+      }
+    }, ignoreInit = TRUE)
+    shiny::observeEvent(input$dev_yes, {
+      shiny::removeModal()
+      rv$dev <- TRUE
+    })
+    shiny::observeEvent(input$dev_no, {
+      shiny::removeModal()
+      shiny::updateCheckboxInput(session, "dev_toggle", value = FALSE)
+    })
 
     sample_rate <- function() {
-      for (id in input$samples) {
+      for (id in app_settings()$samples) {
         f <- file.path(samples_dir, id, paste0(id, "_soft.wav"))
         if (file.exists(f)) {
           return(tryCatch(tuneR::readWave(f, to = 1)@samp.rate,
@@ -367,15 +470,17 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
 
     # Checks shared by the test and the training: valid IDs, samples,
     # calibration (blocks real playback if device/channel/rate changed).
-    precheck <- function() {
+    precheck <- function(st) {
       if (!valid_id(input$subject) || !valid_id(input$condition)) {
         shiny::showNotification(
           "Participant and condition: letters, digits, '.' or '-' only.",
           type = "error")
         return(FALSE)
       }
-      if (length(input$samples) == 0) {
-        shiny::showNotification("Select at least one sample.", type = "error")
+      if (length(st$samples) == 0) {
+        shiny::showNotification(
+          if (isTRUE(rv$dev)) "Select at least one sample." else
+            "Samples A-C not found in the samples folder.", type = "error")
         return(FALSE)
       }
       chk <- cal_check()
@@ -392,7 +497,8 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
     }
 
     shiny::observeEvent(input$start, {
-      combined <- identical(input$mode, "combined")
+      st <- app_settings()
+      combined <- identical(st$mode, "combined")
       adaptive <- !combined && isTRUE(input$adaptive_stop)
       if (adaptive && isTRUE(input$min_trials > input$n_trials)) {
         shiny::showNotification(
@@ -402,51 +508,60 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       }
       if (combined) {
         ok_n <- function(x) is.numeric(x) && length(x) == 1 && !is.na(x) && x >= 1
-        if (!ok_n(input$n_detection) || !ok_n(input$n_recognition)) {
+        if (!ok_n(st$n_detection) || !ok_n(st$n_recognition)) {
           shiny::showNotification(
             "Enter the number of detection and recognition trials.",
             type = "error")
           return()
         }
-        rel_ok <- !isTRUE(input$use_floor) ||
-          (is.numeric(input$release_k) && is.numeric(input$release_n) &&
-             !is.na(input$release_k) && !is.na(input$release_n) &&
-             input$release_k >= 1 && input$release_k <= input$release_n)
+        rel_ok <- !isTRUE(st$use_floor) ||
+          (is.numeric(st$release_k) && is.numeric(st$release_n) &&
+             !is.na(st$release_k) && !is.na(st$release_n) &&
+             st$release_k >= 1 && st$release_k <= st$release_n)
         if (!rel_ok) {
           shiny::showNotification(
             "Release rule: k must be between 1 and N.", type = "error")
           return()
         }
-        if (isTRUE(input$use_floor) &&
-            (!is.numeric(input$release_step_db) || is.na(input$release_step_db) ||
-             input$release_step_db < 0)) {
+        if (isTRUE(st$use_floor) &&
+            (!is.numeric(st$release_step_db) || is.na(st$release_step_db) ||
+             st$release_step_db < 0)) {
           shiny::showNotification(
             "The floor step after release must be >= 0 dB.", type = "error")
           return()
         }
-        if (round(input$n_detection * input$catch_rate_c) < 1) {
+        g <- st$detection_guess
+        if (!is.numeric(g) || length(g) != 1 || is.na(g) || g < 0 || g >= 0.5) {
           shiny::showNotification(
-            "No catch trials: the false-alarm rate is not measured; a fixed guess rate of 5 % is used for detection.",
+            "The detection guess rate must be in [0, 0.5).", type = "error")
+          return()
+        }
+        if (round(st$n_detection * st$catch_rate) < 1) {
+          shiny::showNotification(
+            sprintf("No catch trials: the false-alarm rate is not measured; a fixed detection guess rate of %s is used.",
+                    format(g)),
             type = "message", duration = 8)
         }
       }
-      if (!precheck()) return()
-      lang <- if (is.null(input$language)) language else input$language
+      if (!precheck(st)) return()
+      lang <- st$language
       rv$summary_det <- NULL
       if (combined) {
         rv$combined <- combined_new(
-          input$subject, input$condition, input$samples,
-          n_detection = input$n_detection,
-          n_recognition = input$n_recognition,
-          catch_rate = input$catch_rate_c, calibration = rv$cal,
-          use_floor = isTRUE(input$use_floor),
-          floor_heard = if (isTRUE(input$use_floor)) as.numeric(input$floor_heard) else 0.5,
-          release_step_db = if (isTRUE(input$use_floor)) input$release_step_db else 2,
-          release_k = if (isTRUE(input$use_floor)) input$release_k,
-          release_n = if (isTRUE(input$use_floor)) input$release_n else 15,
+          input$subject, input$condition, st$samples,
+          n_detection = st$n_detection,
+          n_recognition = st$n_recognition,
+          catch_rate = st$catch_rate, calibration = rv$cal,
+          use_floor = isTRUE(st$use_floor),
+          floor_heard = st$floor_heard,
+          release_step_db = st$release_step_db,
+          release_k = st$release_k, release_n = st$release_n,
+          detection_guess = st$detection_guess,
           playback = make_playback(),
           stimulus_loader = .default_stimulus_loader(samples_dir),
-          interleave = isTRUE(input$interleave), language = lang)
+          interleave = st$interleave, language = lang,
+          extra_cols = list(developer_mode = isTRUE(rv$dev),
+                            release_config = .is_release_config(st)))
         rv$session <- rv$combined$session
         rv$error <- NULL
         rv$screen <- "test"
@@ -455,10 +570,10 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       }
       rv$combined <- NULL
       rv$session <- session_new(
-        input$subject, input$condition, input$samples, task = input$task,
+        input$subject, input$condition, st$samples, task = input$task,
         engine = input$engine, n_trials = input$n_trials,
         catch_rate = input$catch_rate, calibration = rv$cal,
-        interleave = isTRUE(input$interleave),
+        interleave = st$interleave,
         language = lang,
         adaptive_stop = adaptive,
         stop_sd = if (is.null(input$stop_sd)) 2 else input$stop_sd,
@@ -556,18 +671,19 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
 
     # ---- Training (practice trials with feedback, no adaptive engine) -------
     shiny::observeEvent(input$start_training, {
-      if (!precheck()) return()
+      st <- app_settings()
+      if (!precheck(st)) return()
       lvl <- input$training_level
       if (!is.numeric(lvl) || length(lvl) != 1 || is.na(lvl)) {
         shiny::showNotification("Enter the training gain in dB.", type = "error")
         return()
       }
       rv$training <- training_new(
-        input$subject, input$condition, input$samples,
-        task = if (identical(input$mode, "combined")) "combined" else input$task,
+        input$subject, input$condition, st$samples,
+        task = if (identical(st$mode, "combined")) "combined" else input$task,
         level_db = lvl, calibration = rv$cal, playback = make_playback(),
         stimulus_loader = .default_stimulus_loader(samples_dir),
-        language = if (is.null(input$language)) language else input$language)
+        language = st$language)
       rv$terror <- NULL
       rv$tfb <- NULL
       rv$tpart2_shown <- FALSE
@@ -766,5 +882,8 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
     output$final_summary_det <- shiny::renderTable(rv$summary_det)
   }
 
-  shiny::shinyApp(ui, server)
+  app <- shiny::shinyApp(ui, server)
+  # Kept so the generated UI can be inspected (tests, documentation).
+  attr(app, "musper_ui") <- ui
+  app
 }

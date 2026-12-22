@@ -5,7 +5,7 @@
 #' by default 15 detection trials and 25 recognition trials per sample, with
 #' **no catch trials** in the detection part (the listener is instructed to
 #' answer "silence" when unsure; the false-alarm rate is therefore not
-#' measured, a fixed guess rate `detection_guess` is used instead and
+#' measured, a fixed guess rate `detection_guess` (default 0) is used instead and
 #' reported as `guess_used`). Only samples A-C are used by default.
 #'
 #' For every sample the detection result is used twice in the recognition
@@ -73,7 +73,11 @@
 #'   single-task detection test uses `c(0.5, 0.5)`. See `docs/combined_mode.md`.
 #' @param detection_guess Fixed guess (false-alarm) rate of the detection
 #'   function, used by the engine and reported as `guess_used` when there are
-#'   no catch trials. Default 0.05.
+#'   no catch trials. Default 0: the conservative instruction ("answer NO if
+#'   unsure") makes a "yes" when nothing is heard very unlikely, and items are
+#'   too precious for catch trials. With a guess of 0 a false "yes" at a
+#'   very low level pulls the threshold estimate down, see
+#'   `docs/release_mode.md`. Use e.g. 0.05 if listeners tend to guess "yes".
 #' @param use_floor If `FALSE`, no floor (prior only). Default `TRUE`.
 #' @param floor_heard Heard fraction that defines the floor: the level where
 #'   the (logistic part of the) detection function reaches this value.
@@ -107,7 +111,7 @@ run_test_combined <- function(subject_id, condition, samples = NULL,
                               n_recognition = 25, catch_rate = 0,
                               use_prior = TRUE, prior_offset = 4,
                               prior_sd = 8, max_detection_sd = 6,
-                              fa_prior = c(0.5, 9.5), detection_guess = 0.05,
+                              fa_prior = c(0.5, 9.5), detection_guess = 0,
                               use_floor = TRUE, floor_heard = 0.5,
                               floor_margin = 0, release_k = 12,
                               release_n = 15, release_step_db = 2,
@@ -418,7 +422,7 @@ musper_floor_overview <- function(summary) {
 # Defaults of the combined mode (see docs/floor_release.md).
 musper_combined_defaults <- function() {
   list(n_detection = 15, n_recognition = 25, catch_rate = 0,
-       detection_guess = 0.05, prior_offset = 4, prior_sd = 8,
+       detection_guess = 0, prior_offset = 4, prior_sd = 8,
        fa_prior = c(0.5, 9.5), use_floor = TRUE, floor_heard = 0.5,
        floor_margin = 0, release_k = 12, release_n = 15, release_step_db = 2,
        samples = c("sampleA", "sampleB", "sampleC"))
@@ -438,17 +442,18 @@ combined_new <- function(subject_id, condition, samples, n_detection = 15,
                          interleave = TRUE, language = "en",
                          use_prior = TRUE, prior_offset = 4, prior_sd = 8,
                          max_detection_sd = 6, fa_prior = c(0.5, 9.5),
-                         detection_guess = 0.05, use_floor = TRUE,
+                         detection_guess = 0, use_floor = TRUE,
                          floor_heard = 0.5, floor_margin = 0, release_k = 12,
-                         release_n = 15, release_step_db = 2) {
+                         release_n = 15, release_step_db = 2,
+                         extra_cols = NULL) {
   .check_heard(floor_heard, release_step_db)
   if (!is.numeric(n_detection) || n_detection < 1 ||
       !is.numeric(n_recognition) || n_recognition < 1) {
     stop("`n_detection` and `n_recognition` must be >= 1.", call. = FALSE)
   }
   if (!is.numeric(detection_guess) || length(detection_guess) != 1 ||
-      is.na(detection_guess) || detection_guess <= 0 || detection_guess >= 0.5) {
-    stop("`detection_guess` must be a number in (0, 0.5).", call. = FALSE)
+      is.na(detection_guess) || detection_guess < 0 || detection_guess >= 0.5) {
+    stop("`detection_guess` must be a number in [0, 0.5).", call. = FALSE)
   }
   if (!is.null(release_k) &&
       (!is.numeric(release_k) || !is.numeric(release_n) ||
@@ -469,7 +474,7 @@ combined_new <- function(subject_id, condition, samples, n_detection = 15,
     max_detection_sd = max_detection_sd, fa_prior = fa_prior,
     detection_guess = detection_guess, use_floor = isTRUE(use_floor),
     floor_heard = floor_heard, floor_margin = floor_margin,
-    release_step_db = release_step_db,
+    release_step_db = release_step_db, extra_cols = extra_cols,
     release = if (is.null(release_k)) NULL else
       list(k = release_k, n = release_n))
   cmb$part <- "detection"
@@ -492,7 +497,8 @@ combined_new <- function(subject_id, condition, samples, n_detection = 15,
     priors = priors, fa_prior = cfg$fa_prior,
     detection_guess = if (task == "detection") cfg$detection_guess,
     floors = floors, release = if (!is.null(floors)) cfg$release,
-    run_cols = list(run_id = cmb$run_id, mode = "detect_then_recognize"))
+    run_cols = c(list(run_id = cmb$run_id, mode = "detect_then_recognize"),
+                 cfg$extra_cols))
 }
 
 # Call when the active session has no more trials: writes its files and, after

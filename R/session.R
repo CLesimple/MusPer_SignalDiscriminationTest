@@ -193,9 +193,9 @@ session_new <- function(subject_id, condition, samples,
   }
   if (!is.null(detection_guess) &&
       (!is.numeric(detection_guess) || length(detection_guess) != 1 ||
-       is.na(detection_guess) || detection_guess <= 0 ||
+       is.na(detection_guess) || detection_guess < 0 ||
        detection_guess >= 0.5)) {
-    stop("`detection_guess` must be a number in (0, 0.5).", call. = FALSE)
+    stop("`detection_guess` must be a number in [0, 0.5).", call. = FALSE)
   }
   if (!is.numeric(fa_prior) || length(fa_prior) != 2 || any(is.na(fa_prior)) ||
       any(fa_prior <= 0)) {

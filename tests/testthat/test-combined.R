@@ -2,7 +2,7 @@ test_that("combined defaults are 15 detection / 25 recognition, no catch trials"
   expect_equal(formals(run_test_combined)$n_detection, 15)
   expect_equal(formals(run_test_combined)$n_recognition, 25)
   expect_equal(formals(run_test_combined)$catch_rate, 0)
-  expect_equal(formals(run_test_combined)$detection_guess, 0.05)
+  expect_equal(formals(run_test_combined)$detection_guess, 0)
   expect_equal(formals(run_test_combined)$release_k, 12)
   expect_equal(formals(run_test_combined)$release_n, 15)
   expect_equal(formals(run_test_combined)$floor_heard, 0.5)
@@ -49,7 +49,7 @@ test_that("combined run gives linked detection and recognition files", {
   expect_equal(sum(res$detection$history$catch), 0)
   expect_equal(res$detection$summary$n_catch, c(0, 0))
   expect_true(all(is.na(res$detection$summary$fa_rate)))
-  expect_equal(res$detection$summary$guess_used, c(0.05, 0.05))
+  expect_equal(res$detection$summary$guess_used, c(0, 0))
   expect_true(all(is.finite(res$detection$summary$l80_db)))
   # run linkage and prior columns
   expect_equal(unique(res$detection$summary$run_id), res$run_id)
