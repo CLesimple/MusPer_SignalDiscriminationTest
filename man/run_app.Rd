@@ -13,7 +13,8 @@ run_app(
   port = NULL,
   launch.browser = TRUE,
   language = NULL,
-  developer = getOption("musper.developer", FALSE)
+  developer = getOption("musper.developer", FALSE),
+  participant_window = getOption("musper.participant_window", FALSE)
 )
 }
 \arguments{
@@ -36,6 +37,9 @@ release mode, \code{"en"} in developer mode. See \code{\link[=musper_text]{muspe
 \item{developer}{If \code{TRUE}, start in \strong{developer mode} (all parameters
 exposed, as in earlier versions). Default: the option \code{musper.developer}
 or \code{FALSE}, i.e. the \strong{release mode} for clinical testing. See below.}
+
+\item{participant_window}{If \code{TRUE}, use the two-window mode. Default: the
+option \code{musper.participant_window} or \code{FALSE} (single window).}
 }
 \value{
 Does not return until the app is stopped.
@@ -83,5 +87,20 @@ bottom of the setup screen (it asks for confirmation and is only available
 on the setup screen, never during a test). Combined-mode output files have
 the columns \code{developer_mode} and \code{release_config} (\code{TRUE} if all protocol
 parameters equal the release values).
+}
+
+\section{Participant window}{
+
+With \code{participant_window = TRUE} the test is shown in two browser windows.
+The operator window (the one that opens at start) holds setup,
+calibration, training and start, and during a test shows the progress
+(per sample, floor flags) and the button "Open participant window". The
+participant window (\code{?view=participant} after the app address, opened by
+that button) shows only the instructions and the answer buttons. The state
+of the run is kept by the R process, not by the browser: if the participant
+window is closed by accident it can be reopened and resumes at the current
+trial, and answers that arrive twice or for an earlier trial are ignored.
+Only one run can be active at a time. The default (\code{FALSE}) is the
+single-window flow of earlier versions. See \code{docs/participant_window.md}.
 }
 

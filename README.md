@@ -366,6 +366,22 @@ only active while the answer buttons are shown (not during playback, on the
 setup screen, in a dialog or while typing in a text/number field). Key repeat
 and Ctrl/Alt/Shift combinations are ignored and one trial accepts one answer.
 
+**Participant window (optional).** `run_app(participant_window = TRUE)` (or
+`options(musper.participant_window = TRUE)`) starts the app in two-window mode:
+the operator window (setup, calibration, training, start, progress with
+"Trial x of N", per-sample counts and floor flags, abort) has an *Open
+participant window* button that opens `?view=participant` in a second browser
+window, which shows only the instructions and the answer buttons (touch
+friendly, A/L shortcuts as before). The run state is kept in the R process, not
+in a browser tab, so closing the participant window by accident and reopening
+it resumes at the current trial; no trial is lost or recorded twice (answers
+carry a trial id; duplicate or stale answers are ignored, buttons only exist
+while a trial is waiting for an answer). A second run cannot be started while
+one is active. Works in release and developer mode. The default is the
+single-window mode, which behaves exactly as before. See
+[docs/participant_window.md](docs/participant_window.md) for how it works, the
+manual test checklist for the test PC, known limitations and crash recovery.
+
 ### Detection first, then recognition with a prior and a floor (combined mode, recommended)
 
 The app's **Test mode** selector (developer mode; the release always uses the
