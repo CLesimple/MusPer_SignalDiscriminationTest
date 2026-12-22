@@ -7,8 +7,10 @@
 #'
 #' Screens:
 #' \itemize{
-#'   \item **Setup / management**: participant number, condition, task
-#'     (recognition or detection), adaptive engine (QUEST+ or Levitt), samples,
+#'   \item **Setup / management**: participant number, condition, test mode
+#'     (default: detection followed by recognition with a prior from the
+#'     detection threshold, see [run_test_combined()]; or a single task:
+#'     recognition or detection with QUEST+ or Levitt), samples,
 #'     number of trials, ASIO device and channel, calibration status and
 #'     previous runs.
 #'   \item **Calibration**: play the calibration noise / 1 kHz check tone,
@@ -181,19 +183,38 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       shiny::selectInput("prev_subject", "Previous participant", choices = "(new)"),
       shiny::textInput("subject", "Participant number"),
       shiny::textInput("condition", "Condition"),
-      shiny::radioButtons("task", "Task", inline = TRUE, choices = c(
-        "Recognition (music vs noise)" = "recognition",
-        "Detection (heard the soft part? yes/no)" = "detection")),
+      shiny::radioButtons("mode", "Test mode", choices = c(
+        "Detection, then recognition with prior from detection (recommended)" = "combined",
+        "Single task (detection OR recognition)" = "single")),
       shiny::radioButtons("language", "Language / Sprache (test screen)",
                           inline = TRUE, choices = stats::setNames(
                             names(musper_languages()), musper_languages()),
                           selected = language),
-      shiny::radioButtons("engine", "Adaptive engine", inline = TRUE, choices = c(
-        "QUEST+" = "questplus", "Levitt staircase" = "levitt")),
       shiny::checkboxGroupInput("samples", "Samples", choices = sample_ids,
-                                selected = sample_ids, inline = TRUE),
+                                selected = .combined_default_samples(sample_ids),
+                                inline = TRUE),
       shiny::checkboxInput("interleave",
                            "Interleave samples (mix trials of all samples)", TRUE),
+      shiny::conditionalPanel("input.mode == 'combined'",
+        shiny::numericInput("n_detection", "Detection: trials per sample (incl. catch trials)", 15, min = 5, max = 100),
+        shiny::sliderInput("catch_rate_c", "Detection: catch trials (no soft part; 0 = none, guess rate fixed at 5 %)", 0, 0.5, 0, step = 0.05),
+        shiny::numericInput("n_recognition", "Recognition: trials per sample", 25, min = 10, max = 200),
+        shiny::checkboxInput("use_floor",
+          "Floor: present recognition levels only at or above a heard level of the detection part", TRUE),
+        shiny::conditionalPanel("input.use_floor",
+          shiny::selectInput("floor_heard", "Floor level (heard fraction in the detection part)",
+                             c("50 % heard (detection threshold)" = "0.5",
+                               "80 % heard" = "0.8"), "0.5"),
+          shiny::numericInput("release_k", "Release the floor if at least this many ...", 12, min = 1, max = 100),
+          shiny::numericInput("release_n", "... of the first N recognition items of a sample are correct", 15, min = 1, max = 100),
+          shiny::numericInput("release_step_db", "After release, lower the floor by (dB)", 2, min = 0, max = 20, step = 1)),
+        shiny::p("Fixed trial numbers (QUEST+, no adaptive stopping). Detection runs first for all samples; its thresholds then set the prior and the floor of the recognition part.")),
+      shiny::conditionalPanel("input.mode == 'single'",
+      shiny::radioButtons("task", "Task", inline = TRUE, choices = c(
+        "Recognition (music vs noise)" = "recognition",
+        "Detection (heard the soft part? yes/no)" = "detection")),
+      shiny::radioButtons("engine", "Adaptive engine", inline = TRUE, choices = c(
+        "QUEST+" = "questplus", "Levitt staircase" = "levitt")),
       shiny::numericInput("n_trials", "Trials per sample (maximum if adaptive stopping)", 20, min = 5, max = 200),
       shiny::checkboxInput("adaptive_stop",
                            "Stop each sample early when precise enough", FALSE),
@@ -205,7 +226,7 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
         shiny::numericInput("min_trials", "Minimum trials per sample (default: 30 recognition, 40 detection)",
                             musper_default_min_trials("recognition"), min = 5, max = 200)),
       shiny::conditionalPanel("input.task == 'detection'",
-        shiny::sliderInput("catch_rate", "Catch trials (no soft part)", 0, 0.5, 0.0, step = 0.05)),
+        shiny::sliderInput("catch_rate", "Catch trials (no soft part)", 0, 0.5, 0.0, step = 0.05))),
       shiny::h3("Playback"),
       shiny::selectInput("device", "ASIO device", choices = dev_choices),
       shiny::numericInput("channel", "Output channel (1-based)", 1, min = 1, max = 64),
@@ -243,7 +264,8 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       cal_tick = 0, runs = list_runs(output_dir), session = NULL,
       phase = "idle", ticks = 0, trial = NULL, error = NULL, summary = NULL,
       training = NULL, tphase = "idle", tticks = 0, ttrial = NULL,
-      tfb = NULL, terror = NULL
+      tfb = NULL, terror = NULL, combined = NULL, summary_det = NULL,
+      tpart2_shown = FALSE
     )
     output$screen <- shiny::renderText(rv$screen)
     shiny::outputOptions(output, "screen", suspendWhenHidden = FALSE)
@@ -370,20 +392,74 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
     }
 
     shiny::observeEvent(input$start, {
-      adaptive <- isTRUE(input$adaptive_stop)
+      combined <- identical(input$mode, "combined")
+      adaptive <- !combined && isTRUE(input$adaptive_stop)
       if (adaptive && isTRUE(input$min_trials > input$n_trials)) {
         shiny::showNotification(
           "Minimum trials cannot exceed the maximum number of trials.",
           type = "error")
         return()
       }
+      if (combined) {
+        ok_n <- function(x) is.numeric(x) && length(x) == 1 && !is.na(x) && x >= 1
+        if (!ok_n(input$n_detection) || !ok_n(input$n_recognition)) {
+          shiny::showNotification(
+            "Enter the number of detection and recognition trials.",
+            type = "error")
+          return()
+        }
+        rel_ok <- !isTRUE(input$use_floor) ||
+          (is.numeric(input$release_k) && is.numeric(input$release_n) &&
+             !is.na(input$release_k) && !is.na(input$release_n) &&
+             input$release_k >= 1 && input$release_k <= input$release_n)
+        if (!rel_ok) {
+          shiny::showNotification(
+            "Release rule: k must be between 1 and N.", type = "error")
+          return()
+        }
+        if (isTRUE(input$use_floor) &&
+            (!is.numeric(input$release_step_db) || is.na(input$release_step_db) ||
+             input$release_step_db < 0)) {
+          shiny::showNotification(
+            "The floor step after release must be >= 0 dB.", type = "error")
+          return()
+        }
+        if (round(input$n_detection * input$catch_rate_c) < 1) {
+          shiny::showNotification(
+            "No catch trials: the false-alarm rate is not measured; a fixed guess rate of 5 % is used for detection.",
+            type = "message", duration = 8)
+        }
+      }
       if (!precheck()) return()
+      lang <- if (is.null(input$language)) language else input$language
+      rv$summary_det <- NULL
+      if (combined) {
+        rv$combined <- combined_new(
+          input$subject, input$condition, input$samples,
+          n_detection = input$n_detection,
+          n_recognition = input$n_recognition,
+          catch_rate = input$catch_rate_c, calibration = rv$cal,
+          use_floor = isTRUE(input$use_floor),
+          floor_heard = if (isTRUE(input$use_floor)) as.numeric(input$floor_heard) else 0.5,
+          release_step_db = if (isTRUE(input$use_floor)) input$release_step_db else 2,
+          release_k = if (isTRUE(input$use_floor)) input$release_k,
+          release_n = if (isTRUE(input$use_floor)) input$release_n else 15,
+          playback = make_playback(),
+          stimulus_loader = .default_stimulus_loader(samples_dir),
+          interleave = isTRUE(input$interleave), language = lang)
+        rv$session <- rv$combined$session
+        rv$error <- NULL
+        rv$screen <- "test"
+        rv$phase <- "intro"
+        return()
+      }
+      rv$combined <- NULL
       rv$session <- session_new(
         input$subject, input$condition, input$samples, task = input$task,
         engine = input$engine, n_trials = input$n_trials,
         catch_rate = input$catch_rate, calibration = rv$cal,
         interleave = isTRUE(input$interleave),
-        language = if (is.null(input$language)) language else input$language,
+        language = lang,
         adaptive_stop = adaptive,
         stop_sd = if (is.null(input$stop_sd)) 2 else input$stop_sd,
         min_trials = if (is.null(input$min_trials)) NULL else input$min_trials,
@@ -395,13 +471,30 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       rv$phase <- "next"
     })
 
+    # Instruction screen shown before each part of the combined test.
+    shiny::observeEvent(input$part_begin, {
+      if (identical(rv$phase, "intro")) rv$phase <- "next"
+    })
+
     shiny::observeEvent(rv$phase, {
       if (rv$phase != "next") return()
       s <- rv$session
       trial <- session_next(s)
       if (is.null(trial)) {
-        session_write(s, output_dir)
-        rv$summary <- session_results(s)$summary
+        cmb <- rv$combined
+        if (!is.null(cmb)) {
+          nxt <- combined_advance(cmb, output_dir)
+          if (identical(nxt, "recognition")) {
+            rv$session <- cmb$session
+            rv$phase <- "intro"
+            return()
+          }
+          rv$summary_det <- cmb$results$detection$summary
+          rv$summary <- cmb$results$recognition$summary
+        } else {
+          session_write(s, output_dir)
+          rv$summary <- session_results(s)$summary
+        }
         rv$runs <- list_runs(output_dir)
         rv$phase <- "idle"
         rv$screen <- "done"
@@ -450,7 +543,12 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
     })
     shiny::observeEvent(input$abort_yes, {
       shiny::removeModal()
-      session_write(rv$session, output_dir, partial = TRUE)
+      if (!is.null(rv$combined)) {
+        combined_abort(rv$combined, output_dir)
+        rv$combined <- NULL
+      } else {
+        session_write(rv$session, output_dir, partial = TRUE)
+      }
       rv$phase <- "idle"
       rv$session <- NULL
       rv$screen <- "setup"
@@ -465,17 +563,23 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
         return()
       }
       rv$training <- training_new(
-        input$subject, input$condition, input$samples, task = input$task,
+        input$subject, input$condition, input$samples,
+        task = if (identical(input$mode, "combined")) "combined" else input$task,
         level_db = lvl, calibration = rv$cal, playback = make_playback(),
         stimulus_loader = .default_stimulus_loader(samples_dir),
         language = if (is.null(input$language)) language else input$language)
       rv$terror <- NULL
       rv$tfb <- NULL
+      rv$tpart2_shown <- FALSE
       rv$tphase <- "intro"
       rv$screen <- "training"
     })
     shiny::observeEvent(input$t_start, {
       if (identical(rv$tphase, "intro")) rv$tphase <- "next"
+    })
+    # Transition screen between the detection and recognition examples.
+    shiny::observeEvent(input$t_part2, {
+      if (identical(rv$tphase, "part2")) rv$tphase <- "next"
     })
     shiny::observeEvent(rv$tphase, {
       if (rv$tphase != "next") return()
@@ -484,6 +588,11 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       if (is.null(trial)) {
         training_write(t, output_dir)
         rv$tphase <- "done"
+      } else if (isTRUE(trial$part_start) && trial$trial > 1L &&
+                 !rv$tpart2_shown) {
+        rv$tpart2_shown <- TRUE
+        rv$ttrial <- trial
+        rv$tphase <- "part2"
       } else {
         rv$ttrial <- trial
         rv$tticks <- 0
@@ -510,7 +619,7 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
     train_answer <- function(idx) {
       if (!identical(rv$tphase, "respond")) return()
       t <- rv$training
-      rv$tfb <- training_answer(t, t$cfg$labels[idx])
+      rv$tfb <- training_answer(t, .musper_task_labels(rv$ttrial$task)[idx])
       rv$tphase <- "feedback"
     }
     shiny::observeEvent(input$tresp_a, train_answer(1))
@@ -540,15 +649,23 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       head <- shiny::div(class = "progress-line", title)
       body <- if (ph == "intro") {
         shiny::div(class = "card intro",
-          shiny::p(musper_text(paste0("training_intro_", t$cfg$task), lang)),
+          shiny::p(musper_text(if (t$cfg$task == "combined")
+            "training_intro_part1" else paste0("training_intro_", t$cfg$task),
+            lang)),
           shiny::actionButton("t_start", musper_text("training_start", lang),
+                              class = "btn-primary"))
+      } else if (ph == "part2") {
+        shiny::div(class = "card intro",
+          shiny::p(musper_text("training_intro_part2", lang)),
+          shiny::actionButton("t_part2", musper_text("part_begin", lang),
                               class = "btn-primary"))
       } else if (ph == "error") {
         shiny::div(class = "card bad",
                    paste(musper_text("playback_error", lang), rv$terror))
       } else if (ph == "respond") {
-        txt <- response_button_text(t$cfg$task, lang)
-        cls <- if (t$cfg$task == "detection") "big-btn long" else "big-btn"
+        ttask <- rv$ttrial$task
+        txt <- response_button_text(ttask, lang)
+        cls <- if (ttask == "detection") "big-btn long" else "big-btn"
         .response_buttons(c("tresp_a", "tresp_b"), txt, cls)
       } else if (ph == "feedback") {
         fb <- rv$tfb
@@ -581,8 +698,26 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       s <- rv$session
       if (is.null(s)) return(NULL)
       lang <- s$cfg$language
+      part_label <- if (!is.null(rv$combined)) {
+        paste0(musper_text(if (s$cfg$task == "detection") "part1_short" else
+          "part2_short", lang), " - ")
+      } else {
+        ""
+      }
+      if (identical(rv$phase, "intro")) {
+        return(shiny::tagList(
+          shiny::div(class = "progress-line",
+                     musper_text(if (s$cfg$task == "detection")
+                       "part1_heading" else "part2_heading", lang)),
+          shiny::div(class = "card intro",
+            shiny::p(musper_text(paste0("test_intro_", s$cfg$task), lang)),
+            shiny::actionButton("part_begin", musper_text("part_begin", lang),
+                                class = "btn-primary")),
+          shiny::actionButton("abort", musper_text("abort", lang),
+                              class = "btn-default")))
+      }
       pr <- session_progress(s)
-      head <- shiny::div(class = "progress-line", if (pr$interleave) {
+      head <- shiny::div(class = "progress-line", part_label, if (pr$interleave) {
         if (pr$adaptive) {
           sprintf(musper_text("trial_open", lang), pr$overall)
         } else {
@@ -616,12 +751,19 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
       lang <- if (is.null(rv$session)) language else rv$session$cfg$language
       shiny::div(class = "card",
         shiny::h3(musper_text("finished", lang)),
+        if (!is.null(rv$summary_det)) shiny::tagList(
+          shiny::h4("Detection"), shiny::tableOutput("final_summary_det"),
+          shiny::h4("Recognition")),
         shiny::tableOutput("final_summary"),
+        if (length(ov <- musper_floor_overview(rv$summary))) shiny::tagList(
+          shiny::h4("Floor overview"),
+          shiny::tags$ul(lapply(ov, shiny::tags$li))),
         shiny::actionButton("new_test", musper_text("new_test", lang),
                             class = "btn-primary"))
     })
 
     output$final_summary <- shiny::renderTable(rv$summary)
+    output$final_summary_det <- shiny::renderTable(rv$summary_det)
   }
 
   shiny::shinyApp(ui, server)

@@ -23,7 +23,8 @@ questplus_new(
   thresholds = seq(-60, 20, by = 1),
   slopes = c(0.2, 0.35, 0.5, 0.75, 1),
   lapse = 0.02,
-  guess = 0.5
+  guess = 0.5,
+  threshold_prior = NULL
 )
 
 questplus_refit(engine, guess)

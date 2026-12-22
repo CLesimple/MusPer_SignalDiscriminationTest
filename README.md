@@ -354,6 +354,101 @@ only active while the answer buttons are shown (not during playback, on the
 setup screen, in a dialog or while typing in a text/number field). Key repeat
 and Ctrl/Alt/Shift combinations are ignored and one trial accepts one answer.
 
+### Detection first, then recognition with a prior and a floor (combined mode, recommended)
+
+The app's **Test mode** selector offers (default) *Detection, then recognition
+with prior from detection* or *Single task* (exactly the single detection or
+recognition test described above). The combined mode is the **recommended
+mode**. Each sample is first run through a short **detection** part, then
+through the **recognition** part; samples are interleaved within each part and a
+transition screen with the recognition instruction separates the parts. Trial
+numbers are fixed (QUEST+ only, no adaptive stopping). Defaults, per sample:
+
+| part | items | notes |
+|---|---|---|
+| detection | **15** | **no catch trials** (`catch_rate = 0`), fixed guess 0.05 |
+| recognition | **25** | prior from detection + floor, see below |
+
+Default samples are **A-C** (sample D stays selectable), so one condition is
+3 x (15 + 25) = **45 detection + 75 recognition = 120 items**.
+
+**No catch trials (assumption and risk).** The detection instruction is
+conservative (*if you are guessing or not sure whether there is a soft sound,
+answer NO*; German: *Wenn Sie raten oder nicht sicher sind ... antworten Sie
+bitte mit Nein*), and the design relies on this to keep the false-alarm rate
+low instead of measuring it. **The false-alarm rate is therefore not
+measured**; the detection engine uses a fixed guess rate of **0.05**
+(`detection_guess`, reported as `guess_used`; `fa_rate` is `NA`). If listeners
+nevertheless say "heard" for silence, the detection thresholds are too low.
+Catch trials can still be switched on (`catch_rate` > 0: the guess is then
+estimated with the `fa_prior` shrinkage as before).
+
+**Prior.** The detection threshold of every sample becomes a weakly informative
+Gaussian prior for its recognition threshold (centre = detection threshold +
+4 dB, SD about 8 dB plus the detection uncertainty; flat over the slope). If
+the detection result is unreliable, the flat prior is used.
+
+**Floor.** The recognition levels of a sample are restricted to at or above the
+**50 %-heard level** from the detection part (`floor_heard = 0.5`, i.e. the
+detection threshold; margin 0 dB, `floor_margin`), because far below it many
+items are inaudible and carry no information (P(correct) is 0.5 when the soft
+part is not heard). The stricter **80 %-heard** floor stays selectable
+(`floor_heard = 0.8`; the app has a field for it). If the detection result is
+unreliable there is no floor (flagged). Switch off with `use_floor = FALSE` /
+the *Floor* checkbox.
+
+**Release rule.** If a listener is correct on **at least 12 of the first 15
+recognition items** of a sample (`release_k`, `release_n`; evaluated once), the
+floor is lowered by **2 dB** (`release_step_db`, about the test-retest SD of
+the detection threshold) for the remaining items, because recognition then
+evidently does not depend on clear audibility. Chance probability of >= 12/15 by
+pure guessing is about **1.8 %** (>= 13/15: 0.4 %), but listeners who partly
+hear the items reach it much more often: in simulation the rule fired in about
+half of the runs (22 % for listeners who do not need the floor), so the 2 dB
+step is a small, cheap adjustment rather than a strong decision. A larger step
+(`release_step_db = 5`) was somewhat more accurate in the simulated weak spot
+(see docs).
+
+**Reading the output flags** (recognition summary; one overview line per sample
+on the app's finish screen):
+
+* `floor_db`, `floor_applied`, `floor_reason`: the floor used, or why none;
+  `floor_heard` is the heard fraction that defines it.
+* `floor_released`, `floor_release_trial`, `floor_release_step_db`,
+  `floor_lowered_db`: whether and when the rule fired, the step, and the level
+  it lowered the floor to; `floor_final_db` is the floor in force at the end.
+* `floor_hit` = `TRUE`: the estimate lies within 1 dB of the final floor, so it
+  is **censored**: the true recognition threshold may be lower. Read it as "at
+  or below".
+
+The threshold meanings differ: the **detection** threshold is the level where
+the soft part is heard in about half of the trials for a *conservative
+criterion* (answer NO if unsure); the **recognition** threshold is the
+**midpoint of the recognition function, about 74 % correct** (guess 0.5, lapse
+0.02), not the 50 % point.
+
+**Why not the hard floor or the joint model?** A hard floor without release
+censors up to 80 % of the estimates of audibility-limited listeners, and the
+joint model (P(heard) x P(recognised)) is accurate but fragile when the
+detection estimate is wrong; see the study in PR #11 (`docs/heard_floor_study.md`,
+once merged). A 50 %-heard floor with the release rule is about as accurate as
+the earlier 80 % floor with 13/15 (simulated RMSE 2.36 vs 2.39 dB) and
+censors fewer estimates; it is not more accurate than the prior alone (2.28 dB),
+its value being fewer inaudible trials and an explicit `floor_hit` flag. Numbers,
+assumptions and limits (simulated observers only): [docs/floor_release.md](docs/floor_release.md).
+Programmatically:
+`run_test_combined("S01", "cond", observer = ..., training = TRUE)`.
+
+Two sets of files are written, `<subject>_<condition>_<timestamp>_detection_*.csv`
+and `..._recognition_*.csv`, in the usual format plus `run_id` and `mode`
+columns (shared by both parts), the prior columns in the recognition summary
+(`prior_used`, `prior_centre_db`, `prior_sd_db`, `prior_offset_db`,
+`prior_source_threshold_db`, `prior_reason`), the floor columns above, and
+`l80_db` (80 %-heard level) and `heard_inv_slope` in the detection summary. The recognition history
+has `floor_db` per trial. Rationale and simulations:
+[docs/combined_mode.md](docs/combined_mode.md),
+[docs/floor_release.md](docs/floor_release.md).
+
 ### Training (practice run)
 
 A short practice run to get participants used to the sounds and the task; run
@@ -372,7 +467,10 @@ test); programmatically use `run_training()` or `run_test(..., training = TRUE)`
 - **Trials, no adaptive engine**: recognition = one example per selected sample
   (4 with the default samples), half music and half noise in random order
   (with 1 sample: one music and one noise example). Detection = 2 examples, one
-  with the soft part (cue) and one without (catch).
+  with the soft part (cue) and one without (catch). In the **combined mode**
+  the training runs both tasks in sequence: the detection examples first, then
+  one recognition example per sample, with a transition screen (the recognition
+  instruction) between them.
 - **Feedback** after each trial (correct / not correct, and what it was, e.g.
   "That was music" or "There was no soft part"), plus a short instruction text
   before the first trial. All texts are in English and German (`R/i18n.R`).

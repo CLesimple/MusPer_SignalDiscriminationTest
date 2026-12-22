@@ -43,8 +43,10 @@ the browser.
 \details{
 Screens:
 \itemize{
-\item \strong{Setup / management}: participant number, condition, task
-(recognition or detection), adaptive engine (QUEST+ or Levitt), samples,
+\item \strong{Setup / management}: participant number, condition, test mode
+(default: detection followed by recognition with a prior from the
+detection threshold, see \code{\link[=run_test_combined]{run_test_combined()}}; or a single task:
+recognition or detection with QUEST+ or Levitt), samples,
 number of trials, ASIO device and channel, calibration status and
 previous runs.
 \item \strong{Calibration}: play the calibration noise / 1 kHz check tone,

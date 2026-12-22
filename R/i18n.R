@@ -51,8 +51,26 @@ musper_languages <- function() {
       "You will hear a loud sound. Sometimes it is followed by a soft piece",
       "of music, sometimes by silence.",
       "Press YES if you heard the soft part, otherwise press NO.",
+      "If you are guessing, or if you are not sure whether there is a soft",
+      "sound, please answer NO (nothing / silence).",
       "This is a short practice. After each trial you will be told whether",
       "your answer was correct."),
+    part1_heading = "Part 1 of 2: Is there a soft sound?",
+    part2_heading = "Part 2 of 2: Music or noise?",
+    test_intro_detection = paste(
+      "You will hear a loud sound. Sometimes it is followed by a very soft",
+      "piece of music, sometimes by silence.",
+      "Press YES if you heard the soft part, otherwise press NO.",
+      "If you are guessing, or if you are not sure whether there is a soft",
+      "sound, please answer NO (nothing / silence)."),
+    test_intro_recognition = paste(
+      "You will hear a loud sound followed by a soft sound.",
+      "The soft sound is either music or noise.",
+      "Press MUSIC or NOISE, depending on what you heard.",
+      "Please always give an answer, even if you are not sure."),
+    part_begin = "Start",
+    part1_short = "Part 1 of 2: soft sound?",
+    part2_short = "Part 2 of 2: music or noise?",
     training_start = "Start training",
     training_example = "Practice trial %d of %d",
     training_correct = "Correct!",
@@ -93,8 +111,28 @@ musper_languages <- function() {
       "Sie h\u00f6ren einen lauten Klang. Manchmal folgt darauf ein leises",
       "St\u00fcck Musik, manchmal Stille.",
       "Dr\u00fccken Sie Ja, wenn Sie den leisen Teil geh\u00f6rt haben,",
-      "sonst Nein. Dies ist eine kurze \u00dcbung. Nach jedem Durchgang",
+      "sonst Nein. Wenn Sie raten oder nicht sicher sind, ob ein leiser",
+      "Klang zu h\u00f6ren war, antworten Sie bitte mit Nein (nichts zu",
+      "h\u00f6ren / Stille).",
+      "Dies ist eine kurze \u00dcbung. Nach jedem Durchgang",
       "erfahren Sie, ob Ihre Antwort richtig war."),
+    part1_heading = "Teil 1 von 2: Ist ein leiser Klang zu h\u00f6ren?",
+    part2_heading = "Teil 2 von 2: Musik oder Rauschen?",
+    test_intro_detection = paste(
+      "Sie h\u00f6ren einen lauten Klang. Manchmal folgt darauf ein sehr",
+      "leises St\u00fcck Musik, manchmal Stille.",
+      "Dr\u00fccken Sie Ja, wenn Sie den leisen Teil geh\u00f6rt haben,",
+      "sonst Nein. Wenn Sie raten oder nicht sicher sind, ob ein leiser",
+      "Klang zu h\u00f6ren war, antworten Sie bitte mit Nein (nichts zu",
+      "h\u00f6ren / Stille)."),
+    test_intro_recognition = paste(
+      "Sie h\u00f6ren zuerst einen lauten Klang und danach einen leisen.",
+      "Der leise Klang ist entweder Musik oder Rauschen.",
+      "Dr\u00fccken Sie Musik oder Rauschen, je nachdem, was Sie geh\u00f6rt",
+      "haben. Bitte antworten Sie immer, auch wenn Sie unsicher sind."),
+    part_begin = "Start",
+    part1_short = "Teil 1 von 2: leiser Klang?",
+    part2_short = "Teil 2 von 2: Musik oder Rauschen?",
     training_start = "Training starten",
     training_example = "\u00dcbungsdurchgang %d von %d",
     training_correct = "Richtig!",
@@ -108,6 +146,17 @@ musper_languages <- function() {
     training_saved = "Training beendet. Dr\u00fccken Sie die Taste zum Fortfahren."
   )
 )
+
+# Combined-mode training intros: part heading followed by the task intro.
+for (.l in names(.musper_texts)) {
+  .musper_texts[[.l]]$training_intro_part1 <- paste(
+    .musper_texts[[.l]]$part1_heading,
+    .musper_texts[[.l]]$training_intro_detection)
+  .musper_texts[[.l]]$training_intro_part2 <- paste(
+    .musper_texts[[.l]]$part2_heading,
+    .musper_texts[[.l]]$training_intro_recognition)
+}
+rm(.l)
 
 .check_language <- function(language) {
   if (!is.character(language) || length(language) != 1 ||
