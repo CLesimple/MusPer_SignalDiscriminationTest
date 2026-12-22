@@ -19,7 +19,7 @@ run_test_combined(
   prior_sd = 8,
   max_detection_sd = 6,
   fa_prior = c(0.5, 9.5),
-  detection_guess = 0.05,
+  detection_guess = 0,
   use_floor = TRUE,
   floor_heard = 0.5,
   floor_margin = 0,
@@ -75,7 +75,11 @@ single-task detection test uses \code{c(0.5, 0.5)}. See \code{docs/combined_mode
 
 \item{detection_guess}{Fixed guess (false-alarm) rate of the detection
 function, used by the engine and reported as \code{guess_used} when there are
-no catch trials. Default 0.05.}
+no catch trials. Default 0: the conservative instruction ("answer NO if
+unsure") makes a "yes" when nothing is heard very unlikely, and items are
+too precious for catch trials. With a guess of 0 a false "yes" at a
+very low level pulls the threshold estimate down, see
+\code{docs/release_mode.md}. Use e.g. 0.05 if listeners tend to guess "yes".}
 
 \item{use_floor}{If \code{FALSE}, no floor (prior only). Default \code{TRUE}.}
 
@@ -135,7 +139,7 @@ noise) task for the same samples. Design (see \code{docs/floor_release.md}):
 by default 15 detection trials and 25 recognition trials per sample, with
 \strong{no catch trials} in the detection part (the listener is instructed to
 answer "silence" when unsure; the false-alarm rate is therefore not
-measured, a fixed guess rate \code{detection_guess} is used instead and
+measured, a fixed guess rate \code{detection_guess} (default 0) is used instead and
 reported as \code{guess_used}). Only samples A-C are used by default.
 }
 \details{

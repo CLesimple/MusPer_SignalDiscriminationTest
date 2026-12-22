@@ -332,10 +332,22 @@ library(MusPerDiscrimination)
 run_app(output_dir = "results", python = "C:/Python310/python.exe")
 ```
 
-`run_app()` opens a full-screen, touch-friendly Shiny app: **setup** (participant
-number, condition, task = detection/recognition, engine = QUEST+/Levitt,
-samples), **calibration**, **test** (large *Music* / *Noise* buttons, or *Heard*
-/ *Not heard* for detection) and **done**. Sound is played **server-side, mono**
+`run_app()` opens the **release mode**: a full-screen, touch-friendly Shiny app
+for the clinical test with few fields (participant number / previous
+participant, condition, language, playback device, output channel, calibration,
+training gain, *Training*, *Start test*) and a confirmation text with the fixed
+protocol. `run_app(developer = TRUE)` (or `options(musper.developer = TRUE)`, or
+the *Developer mode* checkbox at the bottom of the setup screen, confirmed by a
+dialog and only on the setup screen) exposes all parameters: task =
+detection/recognition, engine = QUEST+/Levitt, samples, counts and so on. Both
+modes share one code path; the fixed release values live in
+`musper_release_settings()` (samples A-C, interleaved, detection 15 / recognition
+25 per sample, no catch trials, detection guess 0, floor at 50 %, release 12/15
+with 2 dB). Output files of app-started combined runs carry `developer_mode` and
+`release_config` columns. Details: [docs/release_mode.md](docs/release_mode.md).
+The screens are **setup**, **calibration**, **test** (large *Music* / *Noise*
+buttons, or *Heard* / *Not heard* for detection) and **done**. Sound is played **server-side, mono**
+
 through an ASIO helper (`inst/python/asio_play.py`, one gapless loud + soft
 file per trial as float32), not through the browser. Requirements:
 `pip install sounddevice numpy` (or `install_python_deps()`; verify the whole PC
@@ -356,7 +368,8 @@ and Ctrl/Alt/Shift combinations are ignored and one trial accepts one answer.
 
 ### Detection first, then recognition with a prior and a floor (combined mode, recommended)
 
-The app's **Test mode** selector offers (default) *Detection, then recognition
+The app's **Test mode** selector (developer mode; the release always uses the
+combined mode) offers (default) *Detection, then recognition
 with prior from detection* or *Single task* (exactly the single detection or
 recognition test described above). The combined mode is the **recommended
 mode**. Each sample is first run through a short **detection** part, then
@@ -366,7 +379,7 @@ numbers are fixed (QUEST+ only, no adaptive stopping). Defaults, per sample:
 
 | part | items | notes |
 |---|---|---|
-| detection | **15** | **no catch trials** (`catch_rate = 0`), fixed guess 0.05 |
+| detection | **15** | **no catch trials** (`catch_rate = 0`), guess rate 0 (`detection_guess`) |
 | recognition | **25** | prior from detection + floor, see below |
 
 Default samples are **A-C** (sample D stays selectable), so one condition is
@@ -377,9 +390,13 @@ conservative (*if you are guessing or not sure whether there is a soft sound,
 answer NO*; German: *Wenn Sie raten oder nicht sicher sind ... antworten Sie
 bitte mit Nein*), and the design relies on this to keep the false-alarm rate
 low instead of measuring it. **The false-alarm rate is therefore not
-measured**; the detection engine uses a fixed guess rate of **0.05**
+measured**; the detection engine uses a fixed guess rate of **0**
 (`detection_guess`, reported as `guess_used`; `fa_rate` is `NA`). If listeners
-nevertheless say "heard" for silence, the detection thresholds are too low.
+nevertheless say "heard" for silence, the detection thresholds are too low; in
+simulation a listener with 5-10 % false alarms biases the detection threshold
+by about -0.5 to -1 dB with guess 0 and the recognition result is practically
+unaffected (see [docs/release_mode.md](docs/release_mode.md)). A small guess
+(0.02-0.05) can be set in developer mode.
 Catch trials can still be switched on (`catch_rate` > 0: the guess is then
 estimated with the `fa_prior` shrinkage as before).
 

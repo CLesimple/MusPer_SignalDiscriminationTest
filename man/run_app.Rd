@@ -12,7 +12,8 @@ run_app(
   host = "127.0.0.1",
   port = NULL,
   launch.browser = TRUE,
-  language = "en"
+  language = NULL,
+  developer = getOption("musper.developer", FALSE)
 )
 }
 \arguments{
@@ -29,7 +30,12 @@ run_app(
 \item{host, port, launch.browser}{Passed to \code{\link[shiny:runApp]{shiny::runApp()}}.}
 
 \item{language}{Initially selected language of the test screen, \code{"en"} or
-\code{"de"}; it can be changed on the setup screen. See \code{\link[=musper_text]{musper_text()}}.}
+\code{"de"}; it can be changed on the setup screen. Default \code{NULL}: \code{"de"} in
+release mode, \code{"en"} in developer mode. See \code{\link[=musper_text]{musper_text()}}.}
+
+\item{developer}{If \code{TRUE}, start in \strong{developer mode} (all parameters
+exposed, as in earlier versions). Default: the option \code{musper.developer}
+or \code{FALSE}, i.e. the \strong{release mode} for clinical testing. See below.}
 }
 \value{
 Does not return until the app is stopped.
@@ -48,7 +54,7 @@ Screens:
 detection threshold, see \code{\link[=run_test_combined]{run_test_combined()}}; or a single task:
 recognition or detection with QUEST+ or Levitt), samples,
 number of trials, ASIO device and channel, calibration status and
-previous runs.
+previous runs (release mode: reduced, see below).
 \item \strong{Calibration}: play the calibration noise / 1 kHz check tone,
 enter the SPL meter reading, and store the calibration once. It is
 loaded automatically afterwards; the test is blocked if the device,
@@ -58,3 +64,24 @@ feedback after each trial; see \code{\link[=run_training]{run_training()}}.
 \item \strong{Test}: large response buttons (music/noise or yes/no).
 }
 }
+\section{Release and developer mode}{
+
+The default \strong{release mode} shows only participant (previous participants
+drop-down and number), condition, language (default Deutsch), playback
+device and channel, calibration, the training gain, the training button and
+the start button, plus a confirmation text generated from the fixed
+settings (test mode, items, catch trials, guess rate, floor). All other
+parameters are fixed to \code{\link[=musper_release_settings]{musper_release_settings()}}: detection then
+recognition with prior, samples A-C only, interleaved, 15 detection and 25
+recognition items per sample, no catch trials, detection guess rate 0,
+floor at the 50 \%-heard level, released (lowered by 2 dB) if 12 of the
+first 15 recognition items of a sample are correct. \strong{Developer mode}
+exposes every parameter (single-task mode, engines, adaptive stopping,
+all samples, floor settings, ...). Start with \code{run_app(developer = TRUE)},
+set \code{options(musper.developer = TRUE)}, or tick "Developer mode" at the
+bottom of the setup screen (it asks for confirmation and is only available
+on the setup screen, never during a test). Combined-mode output files have
+the columns \code{developer_mode} and \code{release_config} (\code{TRUE} if all protocol
+parameters equal the release values).
+}
+
