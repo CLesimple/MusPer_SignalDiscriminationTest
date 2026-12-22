@@ -53,8 +53,7 @@
 #' `..._recognition_*.csv`.
 #'
 #' @inheritParams run_test
-#' @param samples Sample IDs. Default `NULL`: `sampleA`-`sampleC` (sample D
-#'   is available but not part of the default selection).
+#' @param samples Sample IDs. Default `NULL`: `sampleA`-`sampleC`.
 #' @param n_detection Trials per sample in the detection part, including catch
 #'   trials. Default 15.
 #' @param n_recognition Trials per sample in the recognition part. Default 25.
@@ -428,8 +427,8 @@ musper_combined_defaults <- function() {
        samples = c("sampleA", "sampleB", "sampleC"))
 }
 
-# Default samples of the combined mode: A-C if present (sample D stays
-# selectable), otherwise all available.
+# Default samples of the combined mode: A-C if present, otherwise all
+# available.
 .combined_default_samples <- function(available) {
   pick <- intersect(musper_combined_defaults()$samples, available)
   if (length(pick)) pick else available

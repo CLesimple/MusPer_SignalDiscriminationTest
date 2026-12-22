@@ -382,7 +382,7 @@ numbers are fixed (QUEST+ only, no adaptive stopping). Defaults, per sample:
 | detection | **15** | **no catch trials** (`catch_rate = 0`), guess rate 0 (`detection_guess`) |
 | recognition | **25** | prior from detection + floor, see below |
 
-Default samples are **A-C** (sample D stays selectable), so one condition is
+Default samples are **A-C** (the repository ships only these three), so one condition is
 3 x (15 + 25) = **45 detection + 75 recognition = 120 items**.
 
 **No catch trials (assumption and risk).** The detection instruction is
@@ -602,9 +602,9 @@ noise (`first_sample_*`, `last_sample_*`; should be ~0 to avoid clicks).
 Differences outside
 64 Hz-10 kHz are expected because the vocoder only covers that range.
 
-The committed figures in `docs/stimulus_spectra/` were produced with the
-earlier 64 Hz-8 kHz vocoder and are outdated until the noise files are
-regenerated and the figures re-created.
+The committed figures in `docs/stimulus_spectra/` show the current samples A-C
+(re-created with `plot_stimulus_spectra()` when sample D was removed; the
+earlier figures predated the latest noise files).
 
 ## License
 

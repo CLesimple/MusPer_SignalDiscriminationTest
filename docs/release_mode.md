@@ -49,9 +49,9 @@ rate used is in `guess_used` (0 in the release). Single-task runs and runs from
 
 ## Samples
 
-`inst/extdata/samples/` holds A, B, C and D. **Sample D is still in the
-repository and was not touched.** Release mode loads only A-C (intersection of
-A-C with the available files); developer mode lists all four.
+`inst/extdata/samples/` holds A, B and C only (sample D was removed from the
+repository in a follow-up PR). Release mode loads A-C (intersection of A-C with
+the available files); developer mode lists whatever sample folders exist.
 
 ## Detection guess rate 0 (combined mode)
 
