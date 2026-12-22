@@ -14,15 +14,17 @@
 #'   \item a weakly informative **prior** on the recognition threshold (see
 #'     [musper_recognition_prior()]);
 #'   \item a **floor**: the recognition levels presented are restricted to
-#'     `>=` the level where the soft part is heard 80 % of the time (see
-#'     [musper_recognition_floor()]), because below it most trials are
+#'     `>=` the level where the soft part is heard `floor_heard` of the time
+#'     (default 0.5, i.e. the detection threshold; 0.8 is also possible; see
+#'     [musper_recognition_floor()]), because far below it most trials are
 #'     uninformative. **Release rule:** if the listener answers at least
-#'     `release_k` (13) of the first `release_n` (15) recognition items of a
-#'     sample correctly (chance probability of that by guessing: 0.4 %), the
-#'     floor of that sample is lowered to the 50 %-heard level for its
-#'     remaining items. It is evaluated once, after exactly `release_n`
-#'     items, on all of the sample's first `release_n` items (all of which
-#'     were presented at or above the floor).
+#'     `release_k` (12) of the first `release_n` (15) recognition items of a
+#'     sample correctly (chance probability of that by guessing: 1.8 %), the
+#'     floor of that sample is lowered by `release_step_db` (default 2 dB,
+#'     roughly the test-retest SD of the detection threshold) for its
+#'     remaining items. It is evaluated once, after exactly
+#'     `release_n` items, on all of the sample's first `release_n` items (all
+#'     of which were presented at or above the floor).
 #' }
 #' The two parts are separate sessions (QUEST+ engine, fixed trial numbers,
 #' interleaved samples as in the single-task mode) and write separate
@@ -31,15 +33,19 @@
 #' Extra columns identify the link between the two parts: `run_id` (shared by
 #' both parts, `<subject>_<condition>_<timestamp>`) and `mode`
 #' (`"detect_then_recognize"`). The detection summary additionally has
-#' `l80_db`, the 80 %-heard level. The recognition summary has
+#' `l80_db`, the 80 %-heard level, and `heard_inv_slope` (posterior mean of
+#' 1 / slope, used to compute any heard level). The recognition summary has
 #' `prior_used`, `prior_centre_db`, `prior_sd_db`, `prior_offset_db`,
 #' `prior_source_threshold_db`, `prior_reason` and the floor flags
 #' `floor_db` (initial floor, `NA` if none), `floor_applied`,
 #' `floor_reason`, `floor_released`, `floor_release_trial`,
 #' `floor_release_correct`, `floor_lowered_db`, `floor_final_db`,
 #' `floor_hit` (threshold estimate within 1 dB of the final floor: the
-#' estimate is then censored, the true threshold may be lower), `floor_l80_db`
-#' and `floor_margin_db`; the recognition history has `floor_db`, the floor in
+#' estimate is then censored, the true threshold may be lower), `floor_heard`
+#' (heard fraction that defines the floor), `floor_release_step_db` (dB the floor
+#' is lowered by on release; `floor_lowered_db` is the resulting level) and
+#' `floor_margin_db`; the
+#' recognition history has `floor_db`, the floor in
 #' force at each trial. The recognition threshold and credible interval in the
 #' summary are **posterior** values (prior and data combined).
 #'
@@ -69,9 +75,16 @@
 #'   function, used by the engine and reported as `guess_used` when there are
 #'   no catch trials. Default 0.05.
 #' @param use_floor If `FALSE`, no floor (prior only). Default `TRUE`.
-#' @param floor_margin dB added to the 80 %-heard level. Default 0.
+#' @param floor_heard Heard fraction that defines the floor: the level where
+#'   the (logistic part of the) detection function reaches this value.
+#'   Default 0.5 (detection threshold); 0.8 is the stricter floor of earlier
+#'   versions.
+#' @param floor_margin dB added to that level. Default 0.
 #' @param release_k,release_n Release rule, see above. `release_k = NULL`
 #'   disables the release (the floor then stays for the whole run).
+#'   Defaults 12 of 15.
+#' @param release_step_db dB the floor is lowered by when the release rule
+#'   fires. Default 2.
 #' @param training If `TRUE`, run the combined [run_training()] first
 #'   (detection examples, then recognition examples).
 #' @return A list with `detection` and `recognition` (each with `summary`,
@@ -95,8 +108,9 @@ run_test_combined <- function(subject_id, condition, samples = NULL,
                               use_prior = TRUE, prior_offset = 4,
                               prior_sd = 8, max_detection_sd = 6,
                               fa_prior = c(0.5, 9.5), detection_guess = 0.05,
-                              use_floor = TRUE, floor_margin = 0,
-                              release_k = 13, release_n = 15,
+                              use_floor = TRUE, floor_heard = 0.5,
+                              floor_margin = 0, release_k = 12,
+                              release_n = 15, release_step_db = 2,
                               extdata_dir = NULL, stimulus_loader = NULL,
                               playback = NULL, responder = NULL, gap_ms = 0,
                               interleave = TRUE, language = "en",
@@ -141,8 +155,9 @@ run_test_combined <- function(subject_id, condition, samples = NULL,
     prior_offset = prior_offset, prior_sd = prior_sd,
     max_detection_sd = max_detection_sd, fa_prior = fa_prior,
     detection_guess = detection_guess, use_floor = use_floor,
-    floor_margin = floor_margin, release_k = release_k,
-    release_n = release_n)
+    floor_heard = floor_heard, floor_margin = floor_margin,
+    release_k = release_k, release_n = release_n,
+    release_step_db = release_step_db)
 
   train <- NULL
   if (isTRUE(training)) {
@@ -253,44 +268,79 @@ musper_recognition_prior <- function(detection_summary, offset = 4, sd = 8,
   sum(post * (engine$grid$threshold + log(4) / engine$grid$slope))
 }
 
+# Posterior mean of 1 / slope: with the posterior mean threshold it gives the
+# level of any heard fraction h as threshold + qlogis(h) * inv_slope.
+.heard_inv_slope <- function(engine) {
+  post <- exp(engine$log_post - max(engine$log_post))
+  post <- post / sum(post)
+  sum(post / engine$grid$slope)
+}
+
 #' Recognition floor from the detection result
 #'
 #' Lowest level at which the recognition part presents the soft signal of one
-#' sample: the level at which the listener hears it 80 % of the time
-#' (`L80 = threshold + ln(4) / slope`, posterior mean of the detection
-#' function, taken from the detection summary column `l80_db`) plus `margin`,
-#' rounded up to the 1 dB level grid. Below that level most recognition
-#' trials are uninformative because the soft part is not heard (the listener
-#' then guesses). Same reliability rules as [musper_recognition_prior()]; if
-#' the detection result is unreliable there is no floor
-#' (`applied = FALSE`, with the reason).
+#' sample: the level where the (logistic part of the) detection function
+#' reaches `heard` (`threshold + qlogis(heard) / slope`; posterior mean over
+#' the detection posterior, computed from the detection summary columns
+#' `threshold_db` and `heard_inv_slope`) plus `margin`, rounded up to the 1 dB
+#' level grid. With `heard = 0.5` (default) that is the detection threshold,
+#' with `heard = 0.8` the level heard 80 % of the time. Far below it most
+#' recognition trials are uninformative because the soft part is not heard
+#' (the listener then guesses). Same reliability rules as
+#' [musper_recognition_prior()]; if the detection result is unreliable there
+#' is no floor (`applied = FALSE`, with the reason).
 #'
 #' `lowered_db` is the level the floor drops to when the release rule fires
-#' (see [run_test_combined()]): the 50 %-heard level, i.e. the detection
-#' threshold, rounded down.
+#' (see [run_test_combined()]): the floor minus `release_step_db`.
 #'
 #' @inheritParams musper_recognition_prior
-#' @param margin dB added to L80. Default 0.
+#' @param margin dB added to the floor level. Default 0.
+#' @param heard Heard fraction that defines the floor, in (0, 1). Default 0.5.
+#' @param release_step_db dB the floor is lowered by when the release rule
+#'   fires, `>= 0`. Default 2.
 #' @return A list: `applied`, `db` (`NA` if none), `reason` (`"ok"` or the
-#'   fallback reason), `l80_db`, `t50_db`, `lowered_db`, `margin`.
+#'   fallback reason), `level_db` (floor level before rounding and margin),
+#'   `heard`, `release_step_db`, `lowered_db`, `margin`.
 #' @export
 musper_recognition_floor <- function(detection_summary, margin = 0,
                                      max_detection_sd = 6,
-                                     min_signal_trials = 5) {
+                                     min_signal_trials = 5, heard = 0.5,
+                                     release_step_db = 2) {
+  .check_heard(heard, release_step_db)
   d <- detection_summary
   reason <- .detection_reason(d, max_detection_sd, min_signal_trials)
-  if (reason == "ok" && (is.null(d$l80_db) || is.na(d$l80_db))) {
-    reason <- "no_detection"
-  }
+  lvl <- if (reason == "ok") .heard_level(d, heard) else NA_real_
+  if (reason == "ok" && is.na(lvl)) reason <- "no_detection"
   if (reason != "ok") {
     return(list(applied = FALSE, db = NA_real_, reason = reason,
-                l80_db = NA_real_, t50_db = NA_real_, lowered_db = NA_real_,
+                level_db = NA_real_, heard = heard,
+                release_step_db = release_step_db, lowered_db = NA_real_,
                 margin = margin))
   }
-  db <- ceiling(d$l80_db + margin)
-  list(applied = TRUE, db = db, reason = "ok", l80_db = d$l80_db,
-       t50_db = d$threshold_db,
-       lowered_db = min(floor(d$threshold_db), db), margin = margin)
+  db <- ceiling(lvl + margin)
+  list(applied = TRUE, db = db, reason = "ok", level_db = lvl, heard = heard,
+       release_step_db = release_step_db, lowered_db = db - release_step_db,
+       margin = margin)
+}
+
+.check_heard <- function(heard, release_step_db) {
+  ok <- is.numeric(heard) && length(heard) == 1 && !is.na(heard) &&
+    heard > 0 && heard < 1 &&
+    is.numeric(release_step_db) && length(release_step_db) == 1 &&
+    !is.na(release_step_db) && release_step_db >= 0
+  if (!ok) {
+    stop("`floor_heard` must be in (0, 1) and `release_step_db` >= 0.",
+         call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+# Level where the heard function reaches `h`, from a detection summary row.
+.heard_level <- function(d, h) {
+  if (isTRUE(all.equal(h, 0.5))) return(d$threshold_db)
+  inv <- d$heard_inv_slope
+  if (is.null(inv) || is.na(inv)) return(NA_real_)
+  d$threshold_db + stats::qlogis(h) * inv
 }
 
 #' One-line overview of the floor flags per sample
@@ -349,7 +399,8 @@ musper_floor_overview <- function(summary) {
     floor_lowered_db = if (tr$released) tr$floor_now else NA_real_,
     floor_final_db = final,
     floor_hit = applied && threshold <= final + 1,
-    floor_l80_db = if (applied) f$l80_db else NA_real_,
+    floor_heard = if (applied) f$heard else NA_real_,
+    floor_release_step_db = if (applied) f$release_step_db else NA_real_,
     floor_margin_db = if (applied) f$margin else NA_real_,
     stringsAsFactors = FALSE)
 }
@@ -368,8 +419,8 @@ musper_floor_overview <- function(summary) {
 musper_combined_defaults <- function() {
   list(n_detection = 15, n_recognition = 25, catch_rate = 0,
        detection_guess = 0.05, prior_offset = 4, prior_sd = 8,
-       fa_prior = c(0.5, 9.5), use_floor = TRUE, floor_margin = 0,
-       release_k = 13, release_n = 15,
+       fa_prior = c(0.5, 9.5), use_floor = TRUE, floor_heard = 0.5,
+       floor_margin = 0, release_k = 12, release_n = 15, release_step_db = 2,
        samples = c("sampleA", "sampleB", "sampleC"))
 }
 
@@ -388,7 +439,9 @@ combined_new <- function(subject_id, condition, samples, n_detection = 15,
                          use_prior = TRUE, prior_offset = 4, prior_sd = 8,
                          max_detection_sd = 6, fa_prior = c(0.5, 9.5),
                          detection_guess = 0.05, use_floor = TRUE,
-                         floor_margin = 0, release_k = 13, release_n = 15) {
+                         floor_heard = 0.5, floor_margin = 0, release_k = 12,
+                         release_n = 15, release_step_db = 2) {
+  .check_heard(floor_heard, release_step_db)
   if (!is.numeric(n_detection) || n_detection < 1 ||
       !is.numeric(n_recognition) || n_recognition < 1) {
     stop("`n_detection` and `n_recognition` must be >= 1.", call. = FALSE)
@@ -415,7 +468,8 @@ combined_new <- function(subject_id, condition, samples, n_detection = 15,
     prior_offset = prior_offset, prior_sd = prior_sd,
     max_detection_sd = max_detection_sd, fa_prior = fa_prior,
     detection_guess = detection_guess, use_floor = isTRUE(use_floor),
-    floor_margin = floor_margin,
+    floor_heard = floor_heard, floor_margin = floor_margin,
+    release_step_db = release_step_db,
     release = if (is.null(release_k)) NULL else
       list(k = release_k, n = release_n))
   cmb$part <- "detection"
@@ -474,7 +528,8 @@ combined_advance <- function(cmb, output_dir) {
       return(f)
     }
     musper_recognition_floor(det[det$sample == id, ], cfg$floor_margin,
-                             cfg$max_detection_sd)
+                             cfg$max_detection_sd, heard = cfg$floor_heard,
+                             release_step_db = cfg$release_step_db)
   })
   names(floors) <- cfg$samples
   cmb$priors <- priors

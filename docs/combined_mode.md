@@ -10,7 +10,8 @@ Scripts: `docs/validation/combined_sim.R` (simulation) and
 
 > **Update:** the shipped defaults are now **15 detection items, no catch
 > trials (fixed guess 0.05) and 25 recognition items per sample, samples A-C**,
-> plus a recognition floor at the 80 %-heard level with a 13/15 release rule:
+> plus a recognition floor at the 50 %-heard level (detection threshold) with a
+> 12/15 release rule that lowers the floor by 2 dB:
 > see [floor_release.md](floor_release.md). The 10/30/0.2 numbers and
 > simulations below are the original design study and are kept for reference
 > (catch-trial handling, prior); they describe the earlier defaults.

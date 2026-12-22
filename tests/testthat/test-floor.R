@@ -1,17 +1,18 @@
 det_row <- function(...) {
-  d <- data.frame(threshold_db = -28, threshold_sd = 3, n_trials = 15,
-                  n_catch = 0, l80_db = -23.2)
+  d <- data.frame(threshold_db = -28.3, threshold_sd = 3, n_trials = 15,
+                  n_catch = 0, l80_db = -23.2, heard_inv_slope = 2)
   transform(d, ...)
 }
 
 # Recognition session with a floor; `correct` is the answer schedule.
-floor_session <- function(correct, floor_db = -20, lowered_db = -30,
-                          release = list(k = 13, n = 15), n = length(correct)) {
+floor_session <- function(correct, floor_db = -20, lowered_db = -22,
+                          release = list(k = 12, n = 15), n = length(correct)) {
   s <- session_new(
     "S", "c", "a", task = "recognition", engine = "questplus", n_trials = n,
     stimulus_loader = function(id, type) NULL,
     floors = list(a = list(applied = TRUE, db = floor_db, reason = "ok",
-                           l80_db = floor_db - 0.5, t50_db = lowered_db,
+                           level_db = floor_db - 0.5, heard = 0.5,
+                           release_step_db = floor_db - lowered_db,
                            lowered_db = lowered_db, margin = 0)),
     release = release)
   i <- 0
@@ -23,14 +24,30 @@ floor_session <- function(correct, floor_db = -20, lowered_db = -30,
   s
 }
 
-test_that("the floor is the 80 %-heard level plus margin, rounded up", {
+test_that("the floor is the 50 %-heard level (detection threshold) by default", {
   f <- musper_recognition_floor(det_row())
   expect_true(f$applied)
-  expect_equal(f$db, -23)
-  expect_equal(f$lowered_db, -28)
+  expect_equal(f$db, -28)
+  expect_equal(f$heard, 0.5)
+  expect_equal(f$release_step_db, 2)
+  expect_equal(f$lowered_db, -30)
   expect_equal(f$reason, "ok")
-  expect_equal(musper_recognition_floor(det_row(), margin = 3)$db, -20)
-  expect_equal(musper_recognition_floor(det_row(), margin = -3)$db, -26)
+  expect_equal(musper_recognition_floor(det_row(), margin = 3)$db, -25)
+  expect_equal(musper_recognition_floor(det_row(), margin = -3)$db, -31)
+})
+
+test_that("floor_heard = 0.8 gives the 80 %-heard level; the step is configurable", {
+  f <- musper_recognition_floor(det_row(), heard = 0.8, release_step_db = 5)
+  expect_equal(f$db, ceiling(-28.3 + log(4) * 2))
+  expect_equal(f$db, -25)
+  expect_equal(f$lowered_db, -30)
+  expect_error(musper_recognition_floor(det_row(), heard = 1))
+  expect_error(musper_recognition_floor(det_row(), release_step_db = -1))
+  # no slope information: only the 50 % floor can be computed
+  noslope <- det_row(heard_inv_slope = NA_real_)
+  expect_true(musper_recognition_floor(noslope)$applied)
+  expect_equal(musper_recognition_floor(noslope, heard = 0.8)$reason,
+               "no_detection")
 })
 
 test_that("an unreliable detection result gives no floor, with the reason", {
@@ -38,10 +55,25 @@ test_that("an unreliable detection result gives no floor, with the reason", {
   expect_equal(fb(threshold_sd = 9)$reason, "detection_uncertain")
   expect_equal(fb(n_trials = 4)$reason, "too_few_trials")
   expect_equal(fb(threshold_db = -79)$reason, "grid_edge")
-  expect_equal(fb(l80_db = NA_real_)$reason, "no_detection")
+  expect_equal(fb(threshold_db = NA_real_)$reason, "no_detection")
   expect_equal(musper_recognition_floor(NULL)$reason, "no_detection")
   expect_false(fb(threshold_sd = 9)$applied)
   expect_true(is.na(fb(threshold_sd = 9)$db))
+})
+
+test_that("the detection summary carries the posterior mean of 1/slope", {
+  s <- session_new("S", "c", "a", task = "detection", engine = "questplus",
+                   n_trials = 15, catch_rate = 0, detection_guess = 0.05,
+                   stimulus_loader = function(id, type) NULL)
+  obs <- simulate_detection_observer(-28, seed = 1)
+  while (!is.null(tr <- session_next(s))) {
+    session_answer(s, .observer_response(obs, "detection", tr, s$cfg$labels))
+  }
+  sm <- session_results(s)$summary
+  expect_true(sm$heard_inv_slope > 0)
+  expect_true(is.finite(sm$l80_db))
+  expect_equal(sm$l80_db, sm$threshold_db + log(4) * sm$heard_inv_slope,
+               tolerance = 0.05)
 })
 
 test_that("presented levels never go below the floor", {
@@ -59,30 +91,32 @@ test_that("presented levels never go below the floor", {
   expect_true(is.na(sm$floor_lowered_db))
 })
 
-test_that("13/15 correct releases the floor once, after the first 15 items", {
+test_that("12/15 correct releases the floor once, after the first 15 items", {
   set.seed(2)
-  s <- floor_session(c(rep(TRUE, 13), FALSE, FALSE, rep(TRUE, 10)))
+  s <- floor_session(c(rep(TRUE, 12), rep(FALSE, 3), rep(TRUE, 10)))
   r <- session_results(s)
   sm <- r$summary
   expect_true(sm$floor_released)
   expect_equal(sm$floor_release_trial, 15)
-  expect_equal(sm$floor_release_correct, 13)
-  expect_equal(sm$floor_lowered_db, -30)
-  expect_equal(sm$floor_final_db, -30)
+  expect_equal(sm$floor_release_correct, 12)
+  expect_equal(sm$floor_lowered_db, -22)
+  expect_equal(sm$floor_final_db, -22)
   expect_equal(sm$floor_db, -20)
-  # floor in force: -20 for the first 15 items, -30 afterwards
-  expect_equal(r$history$floor_db, c(rep(-20, 15), rep(-30, 10)))
+  expect_equal(sm$floor_release_step_db, 2)
+  # floor in force: -20 for the first 15 items, -22 afterwards
+  expect_equal(r$history$floor_db, c(rep(-20, 15), rep(-22, 10)))
   expect_true(all(r$history$level_db[1:15] >= -20))
-  expect_equal(min(s$tracks$a$engine$levels), -30)
+  expect_true(all(r$history$level_db[16:25] >= -22))
+  expect_equal(min(s$tracks$a$engine$levels), -22)
   expect_equal(length(s$tracks$a$engine$history_levels), 25)
 })
 
-test_that("12/15 does not release, and later answers never do", {
+test_that("11/15 does not release, and later answers never do", {
   set.seed(3)
-  s <- floor_session(c(rep(TRUE, 12), rep(FALSE, 3), rep(TRUE, 10)))
+  s <- floor_session(c(rep(TRUE, 11), rep(FALSE, 4), rep(TRUE, 10)))
   sm <- session_results(s)$summary
   expect_false(sm$floor_released)
-  expect_equal(sm$floor_release_correct, 12)
+  expect_equal(sm$floor_release_correct, 11)
   expect_equal(sm$floor_final_db, -20)
   expect_true(all(session_results(s)$history$level_db >= -20))
 })
@@ -93,6 +127,10 @@ test_that("release can be disabled and k/n are checked", {
   expect_false(session_results(s)$summary$floor_released)
   expect_error(combined_new("S", "c", "a", release_k = 16, release_n = 15))
   expect_error(combined_new("S", "c", "a", release_k = 0, release_n = 15))
+  expect_error(combined_new("S", "c", "a", release_step_db = -1))
+  expect_error(combined_new("S", "c", "a", floor_heard = 1.2))
+  # chance of >= k of 15 correct by guessing, as quoted in the docs
+  expect_equal(1 - stats::pbinom(11, 15, 0.5), 0.0176, tolerance = 0.01)
   expect_equal(1 - stats::pbinom(12, 15, 0.5), 0.0037, tolerance = 0.01)
 })
 
@@ -114,7 +152,7 @@ test_that("combined run records floor flags; floor can be switched off", {
   sm <- res$recognition$summary
   fc <- c("floor_db", "floor_applied", "floor_reason", "floor_released",
           "floor_release_trial", "floor_release_correct", "floor_lowered_db",
-          "floor_final_db", "floor_hit")
+          "floor_final_db", "floor_hit", "floor_heard", "floor_release_step_db")
   expect_true(all(fc %in% names(sm)))
   expect_true("floor_db" %in% names(res$recognition$history))
   expect_false(any(fc %in% names(res$detection$summary)))
@@ -144,9 +182,9 @@ test_that("catch trials still work in the combined mode when requested", {
 })
 
 test_that("floor overview describes released and kept floors", {
-  s <- floor_session(c(rep(TRUE, 13), FALSE, FALSE, rep(TRUE, 10)))
+  s <- floor_session(c(rep(TRUE, 12), FALSE, FALSE, FALSE, rep(TRUE, 10)))
   txt <- musper_floor_overview(session_results(s)$summary)
-  expect_match(txt, "released to -30 dB after 15 items")
+  expect_match(txt, "released to -22 dB after 15 items")
   expect_equal(musper_floor_overview(data.frame(a = 1)), character(0))
 })
 

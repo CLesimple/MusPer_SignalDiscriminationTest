@@ -11,8 +11,8 @@ They are not part of the package and no results are stored here.
 - `qp_partC.R`, `qp_anaC.R`: threshold-grid comparison and analysis.
 - `qp_partD.R`, `qp_anaD.R`: lapse / slope / false-alarm / stopping sensitivity.
 - `combined_sim.R`, `combined_ana.R`: combined mode (catch trials, prior).
-- `floor_release_sim.R`, `floor_release_ana.R`: recognition floor and the 13/15
-  release rule, see [`../floor_release.md`](../floor_release.md). Run from the
+- `floor_release_sim.R`, `floor_release_ana.R`: recognition floor (50 % / 80 %
+  heard) and the 12/15 release rule, see [`../floor_release.md`](../floor_release.md). Run from the
   package root: `Rscript docs/validation/floor_release_sim.R <reps> <workers>
   <out.csv>` and `Rscript docs/validation/floor_release_ana.R <out.csv>`.
 

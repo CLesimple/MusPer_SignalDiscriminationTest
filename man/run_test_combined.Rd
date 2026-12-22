@@ -21,9 +21,11 @@ run_test_combined(
   fa_prior = c(0.5, 9.5),
   detection_guess = 0.05,
   use_floor = TRUE,
+  floor_heard = 0.5,
   floor_margin = 0,
-  release_k = 13,
+  release_k = 12,
   release_n = 15,
+  release_step_db = 2,
   extdata_dir = NULL,
   stimulus_loader = NULL,
   playback = NULL,
@@ -77,10 +79,19 @@ no catch trials. Default 0.05.}
 
 \item{use_floor}{If \code{FALSE}, no floor (prior only). Default \code{TRUE}.}
 
-\item{floor_margin}{dB added to the 80 \%-heard level. Default 0.}
+\item{floor_heard}{Heard fraction that defines the floor: the level where
+the (logistic part of the) detection function reaches this value.
+Default 0.5 (detection threshold); 0.8 is the stricter floor of earlier
+versions.}
+
+\item{floor_margin}{dB added to that level. Default 0.}
 
 \item{release_k, release_n}{Release rule, see above. \code{release_k = NULL}
-disables the release (the floor then stays for the whole run).}
+disables the release (the floor then stays for the whole run).
+Defaults 12 of 15.}
+
+\item{release_step_db}{dB the floor is lowered by when the release rule
+fires. Default 2.}
 
 \item{extdata_dir}{Optional override for the samples directory (used for
 testing with synthetic stimuli).}
@@ -134,15 +145,17 @@ part:
 \item a weakly informative \strong{prior} on the recognition threshold (see
 \code{\link[=musper_recognition_prior]{musper_recognition_prior()}});
 \item a \strong{floor}: the recognition levels presented are restricted to
-\code{>=} the level where the soft part is heard 80 \% of the time (see
-\code{\link[=musper_recognition_floor]{musper_recognition_floor()}}), because below it most trials are
+\code{>=} the level where the soft part is heard \code{floor_heard} of the time
+(default 0.5, i.e. the detection threshold; 0.8 is also possible; see
+\code{\link[=musper_recognition_floor]{musper_recognition_floor()}}), because far below it most trials are
 uninformative. \strong{Release rule:} if the listener answers at least
-\code{release_k} (13) of the first \code{release_n} (15) recognition items of a
-sample correctly (chance probability of that by guessing: 0.4 \%), the
-floor of that sample is lowered to the 50 \%-heard level for its
-remaining items. It is evaluated once, after exactly \code{release_n}
-items, on all of the sample's first \code{release_n} items (all of which
-were presented at or above the floor).
+\code{release_k} (12) of the first \code{release_n} (15) recognition items of a
+sample correctly (chance probability of that by guessing: 1.8 \%), the
+floor of that sample is lowered by \code{release_step_db} (default 2 dB,
+roughly the test-retest SD of the detection threshold) for its
+remaining items. It is evaluated once, after exactly
+\code{release_n} items, on all of the sample's first \code{release_n} items (all
+of which were presented at or above the floor).
 }
 The two parts are separate sessions (QUEST+ engine, fixed trial numbers,
 interleaved samples as in the single-task mode) and write separate
@@ -151,15 +164,19 @@ interleaved samples as in the single-task mode) and write separate
 Extra columns identify the link between the two parts: \code{run_id} (shared by
 both parts, \verb{<subject>_<condition>_<timestamp>}) and \code{mode}
 (\code{"detect_then_recognize"}). The detection summary additionally has
-\code{l80_db}, the 80 \%-heard level. The recognition summary has
+\code{l80_db}, the 80 \%-heard level, and \code{heard_inv_slope} (posterior mean of
+1 / slope, used to compute any heard level). The recognition summary has
 \code{prior_used}, \code{prior_centre_db}, \code{prior_sd_db}, \code{prior_offset_db},
 \code{prior_source_threshold_db}, \code{prior_reason} and the floor flags
 \code{floor_db} (initial floor, \code{NA} if none), \code{floor_applied},
 \code{floor_reason}, \code{floor_released}, \code{floor_release_trial},
 \code{floor_release_correct}, \code{floor_lowered_db}, \code{floor_final_db},
 \code{floor_hit} (threshold estimate within 1 dB of the final floor: the
-estimate is then censored, the true threshold may be lower), \code{floor_l80_db}
-and \code{floor_margin_db}; the recognition history has \code{floor_db}, the floor in
+estimate is then censored, the true threshold may be lower), \code{floor_heard}
+(heard fraction that defines the floor), \code{floor_release_step_db} (dB the floor
+is lowered by on release; \code{floor_lowered_db} is the resulting level) and
+\code{floor_margin_db}; the
+recognition history has \code{floor_db}, the floor in
 force at each trial. The recognition threshold and credible interval in the
 summary are \strong{posterior} values (prior and data combined).
 

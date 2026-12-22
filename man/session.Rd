@@ -126,7 +126,8 @@ levels are restricted to \verb{>= floor}. Adds the \verb{floor_*} columns.}
 
 \item{release}{\code{list(k, n)} or \code{NULL}. With floors: if at least \code{k} of the
 first \code{n} recognition items of a sample are correct, its floor is lowered
-to the floor's \code{lowered_db} for the remaining items (evaluated once).}
+to the floor's \code{lowered_db} (floor minus the release step) for the
+remaining items (evaluated once).}
 
 \item{s}{A session from \code{session_new()}.}
 

@@ -200,10 +200,14 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
         shiny::sliderInput("catch_rate_c", "Detection: catch trials (no soft part; 0 = none, guess rate fixed at 5 %)", 0, 0.5, 0, step = 0.05),
         shiny::numericInput("n_recognition", "Recognition: trials per sample", 25, min = 10, max = 200),
         shiny::checkboxInput("use_floor",
-          "Floor: present recognition levels only at or above the 80 %-heard level of the detection part", TRUE),
+          "Floor: present recognition levels only at or above a heard level of the detection part", TRUE),
         shiny::conditionalPanel("input.use_floor",
-          shiny::numericInput("release_k", "Release the floor (to the 50 %-heard level) if at least this many ...", 13, min = 1, max = 100),
-          shiny::numericInput("release_n", "... of the first N recognition items of a sample are correct", 15, min = 1, max = 100)),
+          shiny::selectInput("floor_heard", "Floor level (heard fraction in the detection part)",
+                             c("50 % heard (detection threshold)" = "0.5",
+                               "80 % heard" = "0.8"), "0.5"),
+          shiny::numericInput("release_k", "Release the floor if at least this many ...", 12, min = 1, max = 100),
+          shiny::numericInput("release_n", "... of the first N recognition items of a sample are correct", 15, min = 1, max = 100),
+          shiny::numericInput("release_step_db", "After release, lower the floor by (dB)", 2, min = 0, max = 20, step = 1)),
         shiny::p("Fixed trial numbers (QUEST+, no adaptive stopping). Detection runs first for all samples; its thresholds then set the prior and the floor of the recognition part.")),
       shiny::conditionalPanel("input.mode == 'single'",
       shiny::radioButtons("task", "Task", inline = TRUE, choices = c(
@@ -413,6 +417,13 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
             "Release rule: k must be between 1 and N.", type = "error")
           return()
         }
+        if (isTRUE(input$use_floor) &&
+            (!is.numeric(input$release_step_db) || is.na(input$release_step_db) ||
+             input$release_step_db < 0)) {
+          shiny::showNotification(
+            "The floor step after release must be >= 0 dB.", type = "error")
+          return()
+        }
         if (round(input$n_detection * input$catch_rate_c) < 1) {
           shiny::showNotification(
             "No catch trials: the false-alarm rate is not measured; a fixed guess rate of 5 % is used for detection.",
@@ -429,6 +440,8 @@ build_app <- function(output_dir, calibration_dir, samples_dir = NULL,
           n_recognition = input$n_recognition,
           catch_rate = input$catch_rate_c, calibration = rv$cal,
           use_floor = isTRUE(input$use_floor),
+          floor_heard = if (isTRUE(input$use_floor)) as.numeric(input$floor_heard) else 0.5,
+          release_step_db = if (isTRUE(input$use_floor)) input$release_step_db else 2,
           release_k = if (isTRUE(input$use_floor)) input$release_k,
           release_n = if (isTRUE(input$use_floor)) input$release_n else 15,
           playback = make_playback(),

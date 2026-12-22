@@ -8,37 +8,46 @@ musper_recognition_floor(
   detection_summary,
   margin = 0,
   max_detection_sd = 6,
-  min_signal_trials = 5
+  min_signal_trials = 5,
+  heard = 0.5,
+  release_step_db = 2
 )
 }
 \arguments{
 \item{detection_summary}{One row of the detection summary (needs
 \code{threshold_db}, \code{threshold_sd}, \code{n_trials}, \code{n_catch}), or \code{NULL}.}
 
-\item{margin}{dB added to L80. Default 0.}
+\item{margin}{dB added to the floor level. Default 0.}
 
 \item{max_detection_sd}{Largest detection posterior SD (dB) that is still
 trusted. Default 6.}
 
 \item{min_signal_trials}{Minimum number of detection signal trials. Default 5.}
+
+\item{heard}{Heard fraction that defines the floor, in (0, 1). Default 0.5.}
+
+\item{release_step_db}{dB the floor is lowered by when the release rule
+fires, \verb{>= 0}. Default 2.}
 }
 \value{
 A list: \code{applied}, \code{db} (\code{NA} if none), \code{reason} (\code{"ok"} or the
-fallback reason), \code{l80_db}, \code{t50_db}, \code{lowered_db}, \code{margin}.
+fallback reason), \code{level_db} (floor level before rounding and margin),
+\code{heard}, \code{release_step_db}, \code{lowered_db}, \code{margin}.
 }
 \description{
 Lowest level at which the recognition part presents the soft signal of one
-sample: the level at which the listener hears it 80 \% of the time
-(\code{L80 = threshold + ln(4) / slope}, posterior mean of the detection
-function, taken from the detection summary column \code{l80_db}) plus \code{margin},
-rounded up to the 1 dB level grid. Below that level most recognition
-trials are uninformative because the soft part is not heard (the listener
-then guesses). Same reliability rules as \code{\link[=musper_recognition_prior]{musper_recognition_prior()}}; if
-the detection result is unreliable there is no floor
-(\code{applied = FALSE}, with the reason).
+sample: the level where the (logistic part of the) detection function
+reaches \code{heard} (\code{threshold + qlogis(heard) / slope}; posterior mean over
+the detection posterior, computed from the detection summary columns
+\code{threshold_db} and \code{heard_inv_slope}) plus \code{margin}, rounded up to the 1 dB
+level grid. With \code{heard = 0.5} (default) that is the detection threshold,
+with \code{heard = 0.8} the level heard 80 \% of the time. Far below it most
+recognition trials are uninformative because the soft part is not heard
+(the listener then guesses). Same reliability rules as
+\code{\link[=musper_recognition_prior]{musper_recognition_prior()}}; if the detection result is unreliable there
+is no floor (\code{applied = FALSE}, with the reason).
 }
 \details{
 \code{lowered_db} is the level the floor drops to when the release rule fires
-(see \code{\link[=run_test_combined]{run_test_combined()}}): the 50 \%-heard level, i.e. the detection
-threshold, rounded down.
+(see \code{\link[=run_test_combined]{run_test_combined()}}): the floor minus \code{release_step_db}.
 }

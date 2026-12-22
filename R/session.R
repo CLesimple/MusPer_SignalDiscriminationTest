@@ -168,7 +168,8 @@ musper_default_min_trials <- function(task = c("recognition", "detection")) {
 #'   levels are restricted to `>= floor`. Adds the `floor_*` columns.
 #' @param release `list(k, n)` or `NULL`. With floors: if at least `k` of the
 #'   first `n` recognition items of a sample are correct, its floor is lowered
-#'   to the floor's `lowered_db` for the remaining items (evaluated once).
+#'   to the floor's `lowered_db` (floor minus the release step) for the
+#'   remaining items (evaluated once).
 #' @keywords internal
 session_new <- function(subject_id, condition, samples,
                         task = c("recognition", "detection"),
@@ -585,6 +586,7 @@ session_answer <- function(s, response) {
   if (cfg$task == "detection" && !is.null(cfg$detection_guess) &&
       inherits(eng, "musper_questplus")) {
     tr$summary$l80_db <- .heard_l80(eng)
+    tr$summary$heard_inv_slope <- .heard_inv_slope(eng)
   }
   if (!is.null(s$floors)) {
     tr$summary <- cbind(tr$summary, .floor_columns(tr, est$threshold))

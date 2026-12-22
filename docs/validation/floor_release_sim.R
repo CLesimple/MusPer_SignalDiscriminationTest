@@ -1,5 +1,5 @@
-# Simulation behind docs/floor_release.md: recognition floor at the 80 %-heard
-# level with the 13/15 release rule, in the shipped combined protocol
+# Simulation behind docs/floor_release.md: recognition floor (50 % or 80 %
+# heard) with a k/15 release rule, in the shipped combined protocol
 # (15 detection items, no catch trials, fixed guess 0.05, 25 recognition items).
 #   Rscript docs/validation/floor_release_sim.R <N reps per cell> <workers> <out.csv>
 # Run from the package root (needs pkgload). Both stages run through the shipped
@@ -74,20 +74,35 @@ job <- function(j) {
   sm_s$threshold_db <- sm$threshold_db + j$delta
   sm_s$l80_db <- sm$l80_db + j$delta
   prior <- musper_recognition_prior(sm_s)
-  flr <- musper_recognition_floor(sm_s)
-  floor_true <- ceiling(l80_true)
-  p_at_floor <- p_overall(floor_true)
 
+  # method = list(heard = floor heard fraction (absent: no floor), k = release k
+  # (absent: no release), step = release step in dB, t50 = lower to the
+  # detection threshold as in the first PR #12 version)
   methods <- list(
-    flat = list(prior = NULL, floor = NULL, release = NULL),
-    prior = list(prior = prior, floor = NULL, release = NULL),
-    hard = list(prior = prior, floor = flr, release = NULL),
-    release = list(prior = prior, floor = flr, release = list(k = 13, n = 15))
+    flat = list(prior = FALSE),
+    prior = list(),
+    f80_none = list(heard = 0.8),
+    f80_13_t50 = list(heard = 0.8, k = 13, t50 = TRUE),
+    f80_12_2 = list(heard = 0.8, k = 12, step = 2),
+    f50_none = list(heard = 0.5),
+    f50_12_2 = list(heard = 0.5, k = 12, step = 2),
+    f50_12_5 = list(heard = 0.5, k = 12, step = 5),
+    f50_13_2 = list(heard = 0.5, k = 13, step = 2),
+    f50_12_10 = list(heard = 0.5, k = 12, step = 10)
   )
   rows <- lapply(names(methods), function(mn) {
     mt <- methods[[mn]]
+    flr <- if (!is.null(mt$heard)) {
+      f <- musper_recognition_floor(sm_s, heard = mt$heard,
+                                    release_step_db = if (is.null(mt$step)) 0 else mt$step)
+      if (isTRUE(mt$t50) && f$applied) {
+        f$lowered_db <- min(floor(sm_s$threshold_db), f$db - 1)
+      }
+      f
+    }
+    rel <- if (!is.null(mt$k)) list(k = mt$k, n = 15)
     set.seed(j$seed + 1e6)
-    r <- run_recognition(p_overall, mt$prior, mt$floor, mt$release)
+    r <- run_recognition(p_overall, if (!isFALSE(mt$prior)) prior, flr, rel)
     sr <- r$summary
     h <- heard(r$history$level_db)
     has <- "floor_applied" %in% names(sr)
@@ -96,14 +111,16 @@ job <- function(j) {
       est = sr$threshold_db, lo = sr$ci_lo, hi = sr$ci_hi,
       floor_applied = has && sr$floor_applied,
       floor_db = if (has) sr$floor_db else NA_real_,
+      p_at_floor = if (has && sr$floor_applied) p_overall(sr$floor_db) else NA_real_,
       floor_released = if (has) sr$floor_released else NA,
+      floor_release_correct = if (has) sr$floor_release_correct else NA_integer_,
       floor_hit = if (has) sr$floor_hit else NA,
       frac_h50 = mean(h < 0.5), frac_h80 = mean(h < 0.8),
       mean_level = mean(r$history$level_db))
   })
   d <- do.call(rbind, rows)
   cbind(j[c("dthr", "s_d", "fa_rate", "offset", "s_r", "delta", "seed")],
-        l80_true = l80_true, rthr_mid = rthr_mid, p_at_floor = p_at_floor,
+        l80_true = l80_true, rthr_mid = rthr_mid,
         det_est = sm$threshold_db, det_sd = sm$threshold_sd,
         l80_est = sm$l80_db, d)
 }

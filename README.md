@@ -389,26 +389,34 @@ Gaussian prior for its recognition threshold (centre = detection threshold +
 the detection result is unreliable, the flat prior is used.
 
 **Floor.** The recognition levels of a sample are restricted to at or above the
-**80 %-heard level** from the detection part (`threshold + ln(4)/slope`,
-margin 0 dB, `floor_margin`), because below it many items are inaudible and
-carry no information (P(correct) is 0.5 when the soft part is not heard). If
-the detection result is unreliable there is no floor (flagged). Switch off with
-`use_floor = FALSE` / the *Floor* checkbox.
+**50 %-heard level** from the detection part (`floor_heard = 0.5`, i.e. the
+detection threshold; margin 0 dB, `floor_margin`), because far below it many
+items are inaudible and carry no information (P(correct) is 0.5 when the soft
+part is not heard). The stricter **80 %-heard** floor stays selectable
+(`floor_heard = 0.8`; the app has a field for it). If the detection result is
+unreliable there is no floor (flagged). Switch off with `use_floor = FALSE` /
+the *Floor* checkbox.
 
-**Release rule.** If a listener is correct on **at least 13 of the first 15
+**Release rule.** If a listener is correct on **at least 12 of the first 15
 recognition items** of a sample (`release_k`, `release_n`; evaluated once), the
-floor is lowered to the **50 %-heard level** (the detection threshold) for the
-remaining items, because recognition then evidently does not depend on
-audibility. Chance probability of >= 13/15 by pure guessing is about 0.4 %.
-Expectation: it should rarely be needed.
+floor is lowered by **2 dB** (`release_step_db`, about the test-retest SD of
+the detection threshold) for the remaining items, because recognition then
+evidently does not depend on clear audibility. Chance probability of >= 12/15 by
+pure guessing is about **1.8 %** (>= 13/15: 0.4 %), but listeners who partly
+hear the items reach it much more often: in simulation the rule fired in about
+half of the runs (22 % for listeners who do not need the floor), so the 2 dB
+step is a small, cheap adjustment rather than a strong decision. A larger step
+(`release_step_db = 5`) was somewhat more accurate in the simulated weak spot
+(see docs).
 
 **Reading the output flags** (recognition summary; one overview line per sample
 on the app's finish screen):
 
-* `floor_db`, `floor_applied`, `floor_reason`: the floor used, or why none.
-* `floor_released`, `floor_release_trial`, `floor_lowered_db`: whether and when
-  the rule fired and to which level; `floor_final_db` is the floor in force at
-  the end.
+* `floor_db`, `floor_applied`, `floor_reason`: the floor used, or why none;
+  `floor_heard` is the heard fraction that defines it.
+* `floor_released`, `floor_release_trial`, `floor_release_step_db`,
+  `floor_lowered_db`: whether and when the rule fired, the step, and the level
+  it lowered the floor to; `floor_final_db` is the floor in force at the end.
 * `floor_hit` = `TRUE`: the estimate lies within 1 dB of the final floor, so it
   is **censored**: the true recognition threshold may be lower. Read it as "at
   or below".
@@ -423,7 +431,10 @@ criterion* (answer NO if unsure); the **recognition** threshold is the
 censors up to 80 % of the estimates of audibility-limited listeners, and the
 joint model (P(heard) x P(recognised)) is accurate but fragile when the
 detection estimate is wrong; see the study in PR #11 (`docs/heard_floor_study.md`,
-once merged). The release rule recovers most of the hard floor's loss; numbers,
+once merged). A 50 %-heard floor with the release rule is about as accurate as
+the earlier 80 % floor with 13/15 (simulated RMSE 2.36 vs 2.39 dB) and
+censors fewer estimates; it is not more accurate than the prior alone (2.28 dB),
+its value being fewer inaudible trials and an explicit `floor_hit` flag. Numbers,
 assumptions and limits (simulated observers only): [docs/floor_release.md](docs/floor_release.md).
 Programmatically:
 `run_test_combined("S01", "cond", observer = ..., training = TRUE)`.
@@ -433,7 +444,7 @@ and `..._recognition_*.csv`, in the usual format plus `run_id` and `mode`
 columns (shared by both parts), the prior columns in the recognition summary
 (`prior_used`, `prior_centre_db`, `prior_sd_db`, `prior_offset_db`,
 `prior_source_threshold_db`, `prior_reason`), the floor columns above, and
-`l80_db` (80 %-heard level) in the detection summary. The recognition history
+`l80_db` (80 %-heard level) and `heard_inv_slope` in the detection summary. The recognition history
 has `floor_db` per trial. Rationale and simulations:
 [docs/combined_mode.md](docs/combined_mode.md),
 [docs/floor_release.md](docs/floor_release.md).
